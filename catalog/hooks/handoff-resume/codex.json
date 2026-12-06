@@ -1,0 +1,13 @@
+{
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 -I {piece}/handoff-resume-hook.py session-start",
+          "timeout": 5
+        }
+      ]
+    }
+  ]
+}

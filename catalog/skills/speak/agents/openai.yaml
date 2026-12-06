@@ -1,0 +1,5 @@
+interface:
+  display_name: "Speak"
+  short_description: "Control spoken summaries after replies"
+policy:
+  allow_implicit_invocation: false

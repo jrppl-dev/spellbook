@@ -1,0 +1,22 @@
+name: Harness tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness-tests:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Test launch selection, rendering and hook adapters
+        working-directory: tests
+        run: |
+          python3 -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
+          python3 -I -m unittest discover -s . -v -k test_profile -k test_accounts -k test_boot -k test_render_codex -k test_codex_guards -k test_launcher

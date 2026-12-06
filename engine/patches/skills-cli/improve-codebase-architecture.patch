@@ -1,0 +1,20 @@
+diff -ruN a/improve-codebase-architecture/SKILL.md b/improve-codebase-architecture/SKILL.md
+--- a/improve-codebase-architecture/SKILL.md
++++ b/improve-codebase-architecture/SKILL.md
+@@ -1,7 +1,6 @@
+ ---
+ name: improve-codebase-architecture
+ description: Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.
+-disable-model-invocation: true
+ ---
+ 
+ # Improve Codebase Architecture
+diff -ruN a/improve-codebase-architecture/agents/openai.yaml b/improve-codebase-architecture/agents/openai.yaml
+--- a/improve-codebase-architecture/agents/openai.yaml
++++ b/improve-codebase-architecture/agents/openai.yaml
+@@ -2,4 +2,4 @@
+   display_name: "Improve Codebase Architecture"
+   short_description: "Find and grill architecture improvements"
+ policy:
+-  allow_implicit_invocation: false
++  allow_implicit_invocation: true

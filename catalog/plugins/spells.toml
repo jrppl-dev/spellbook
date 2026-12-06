@@ -1,0 +1,5 @@
+name = "spells"
+source = { path = "spells" }
+marketplace = "spell"
+plugins = ["spell"]
+prepare = ["bin/skills-sync", "--claude-if-stale"]

@@ -1,0 +1,4 @@
+(^|[^A-Za-z0-9._-])/(Users|home)/[A-Za-z0-9._-]+([^A-Za-z0-9._-]|$)
+(^|[^A-Za-z0-9._-])/private/(var/root|Users/[A-Za-z0-9._-]+)([^A-Za-z0-9._-]|$)
+(^|[^A-Za-z0-9._-])/ro[o]t(/|[^A-Za-z0-9._-]|$)
+[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]+

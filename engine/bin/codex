@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Direct-call entry point; interactive shells use engine/init.zsh."""
+from pathlib import Path
+import sys
+
+engine = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(engine))
+from spellbook_lib.path_shim import main
+
+main('codex', engine)

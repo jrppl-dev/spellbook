@@ -1,0 +1,3 @@
+[submodule "catalog/plugins/spells"]
+	path = catalog/plugins/spells
+	url = ../spells

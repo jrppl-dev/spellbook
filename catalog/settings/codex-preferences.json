@@ -1,0 +1,14 @@
+{
+  "codex": {
+    "model": "gpt-6-luna",
+    "model_reasoning_effort": "max",
+    "service_tier": "priority",
+    "agents": {
+      "default_subagent_model": "gpt-6-luna",
+      "default_subagent_reasoning_effort": "max"
+    },
+    "tui": {
+      "status_line": ["model-with-reasoning", "context-used", "context-window-size", "five-hour-limit", "weekly-limit", "git-branch"]
+    }
+  }
+}

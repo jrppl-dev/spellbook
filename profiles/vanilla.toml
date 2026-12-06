@@ -1,0 +1,7 @@
+# Stock CLI plus the guard hooks: no rules, no skills.
+tools    = ["claude", "codex"]
+rules    = []
+skills   = []
+hooks    = ["guards"]
+plugins  = []
+settings = []

@@ -1,0 +1,13 @@
+# kind<TAB>name<TAB>targets  (ECC items we use; everything else in the package is ignored)
+agent	react-reviewer	claude
+agent	security-reviewer	claude
+agent	silent-failure-hunter	claude
+agent	typescript-reviewer	claude
+command	build-fix	claude
+command	prp-commit	claude
+command	refactor-clean	claude
+skill	agent-architecture-audit	claude,codex
+skill	benchmark-optimization-loop	claude,codex
+skill	context-budget	claude,codex
+skill	documentation-lookup	claude,codex
+skill	production-audit	claude,codex

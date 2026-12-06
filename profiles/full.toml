@@ -1,0 +1,8 @@
+# Everything. Orca bots use this profile.
+tools    = ["claude", "codex"]
+rules    = ["core", "personal", "style-senior"]
+skills   = ["tdd", "grilling", "research", "caveman"]
+hooks    = ["boot", "guards", "pr-comment-guard", "self-review"]
+plugins  = ["spells", "dev-mods"]
+settings = ["permissions", "personal", "codex-preferences", "codex-mcp"]
+statusline = "default"

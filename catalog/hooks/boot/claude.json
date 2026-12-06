@@ -1,0 +1,12 @@
+{
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 -I {global}/engine/boot-hook --harness {harness} --profile {profile}"
+        }
+      ]
+    }
+  ]
+}

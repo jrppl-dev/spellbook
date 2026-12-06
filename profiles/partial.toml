@@ -1,0 +1,7 @@
+# Core rules and two skills.
+tools    = ["claude"]
+rules    = ["core"]
+skills   = ["tdd", "research"]
+hooks    = ["boot", "guards"]
+plugins  = []
+settings = ["permissions"]

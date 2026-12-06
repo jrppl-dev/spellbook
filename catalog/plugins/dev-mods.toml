@@ -1,0 +1,4 @@
+name = "dev-mods"
+source = { path = "spells" }
+marketplace = "spell"
+plugins = ["spell-agents-panel", "spell-skills-panel", "spell-instructions-panel"]

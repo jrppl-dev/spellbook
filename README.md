@@ -1,0 +1,185 @@
+# 🪄📖 spellbook
+
+<p align="center"><img src="docs/img/gandalf-shall-not-pass.jpg" alt="Gandalf raising his staff: You shall not pass!" width="480"></p>
+
+<p align="center"><em>🧙 One spellbook, many wands. Swap the wand, keep the spells.</em></p>
+
+**spellbook sets up Claude Code and Codex for you.** You keep your rules, skills, hooks and settings in one place. spellbook builds a ready-to-run home folder for each tool, each login and each setup you choose, then launches the tool in it.
+
+- **One copy of everything.** Write a rule or skill once; every setup that wants it gets it.
+- **Many setups.** A *profile* picks which pieces a session gets: everything, a little, or nothing.
+- **Many logins.** An *account* keeps each login separate, so work and personal sessions never mix.
+- **Safety on by default.** *Guards* check risky tool calls, and a pre-push scan stops secrets leaving your machine.
+
+## 📑 Contents
+
+- [Quick start](#-quick-start)
+- [Words used here](#-words-used-here)
+- [Everyday use](#-everyday-use)
+- [Commands](#%EF%B8%8F-commands)
+- [Profiles](#-profiles)
+- [Accounts and folder mappings](#-accounts-and-folder-mappings)
+- [Safety](#%EF%B8%8F-safety)
+- [Maintaining spells](#-maintaining-spells)
+- [Further reading](#-further-reading)
+
+## 🚀 Quick start
+
+<p align="center"><img src="docs/img/gandalf-install.jpg" alt="Setup dialog: The wizard will now install your software. Gandalf at a laptop: Hold on..." width="280"></p>
+
+1. Clone with the spells submodule:
+   ```sh
+   git clone --recurse-submodules <spellbook repo URL> ~/.spellbook
+   ```
+2. Put spellbook on your `PATH`. Add this as the **last** line of `~/.zshrc`:
+   ```sh
+   export PATH="$HOME/.spellbook/engine/bin:$PATH"
+   ```
+3. Launch a tool:
+   ```sh
+   spellbook claude      # or: spellbook codex
+   ```
+   The first launch reminds you to log in. spellbook never logs in for you.
+
+You need **Python 3.11+**. The checked-in `full` profile also expects your own private pieces under `local/` (see [Profiles](#-profiles)); `partial` and `vanilla` work out of the box.
+
+## 📖 Words used here
+
+| Word | Meaning |
+|---|---|
+| **Piece** | One reusable item: a rule set, skill, hook, plugin, settings file or status line. Lives in `catalog/`. |
+| **Profile** (also *harness*) | A TOML recipe that picks pieces. `full`, `partial` and `vanilla` ship in `profiles/`. |
+| **Account** | A login identity, such as `personal` or `work`. Each account has its own login and runtime folders. |
+| **Runtime** | The folder a tool actually runs in: `runtime/<tool>/<account>/<profile>/`. Built by spellbook, git-ignored. |
+| **Folder mapping** | A line saying "in this folder, use this account and profile". Written by `spellbook use`. |
+| **Owner operation** | A command that changes trust or setup. It needs you at a real terminal and refuses to run inside an agent session. |
+
+```text
+~/.spellbook/
+├── catalog/      # every piece, one copy each (rules, skills, hooks, plugins, settings, statusline)
+│   └── plugins/spells   # the spells skills repo, a git submodule
+├── profiles/     # full / partial / vanilla
+├── engine/       # the spellbook CLI, its library and git hooks
+├── docs/         # detailed references
+├── tests/        # tests/run runs the Python suite
+├── local/        # git-ignored: your private pieces, profiles, trusted folders, mappings
+├── runtime/      # git-ignored: built tool homes
+└── state/        # git-ignored: drafts, logs, backups
+```
+
+```mermaid
+flowchart LR
+  profile["profile\n(which pieces)"] --> build["spellbook\nresolves and builds"]
+  catalog["catalog/ and local/\n(the pieces)"] --> build
+  build --> runtime["runtime/tool/account/profile/\n(the tool runs here)"]
+```
+
+When a session starts, the **boot** hook gives the tool your rules. During the session, **guards** check each tool call and block risky ones. They do not run on your prompts.
+
+## 🧭 Everyday use
+
+<p align="center"><img src="docs/img/gandalf-grin.jpg" alt="Gandalf grinning" width="360"></p>
+
+```sh
+spellbook claude                          # launch with this folder's account and profile
+spellbook claude --harness vanilla        # launch with a different profile, once
+spellbook codex --account work            # launch Codex with another login
+spellbook use vanilla                     # from now on, use vanilla in this folder (owner)
+spellbook sync                            # rebuild runtimes after you change pieces
+```
+
+- Other arguments pass through to the tool. Put them after `--` when they clash with spellbook's own flags, for example a tool's own `--profile`: `spellbook codex -- --profile x`.
+- `engine/bin/claude` and `engine/bin/codex` are shims: editors such as PhpStorm can call them directly and still get the right setup. Details in [launching](docs/launching.md).
+- Codex may skip hooks you have not reviewed. If the launcher says "no local Codex hook reviews", open `/hooks` in Codex before relying on boot or guards.
+
+## ⌨️ Commands
+
+| Command | What it does | Who |
+|---|---|---|
+| `spellbook claude` / `spellbook codex` | Build the runtime if needed, then launch the tool in it. Accepts `--account`, `--harness`, and tool arguments after `--`. | anyone |
+| `spellbook list` | List every profile you can use here (shipped, private and project). | anyone |
+| `spellbook show <profile>` | Show which pieces a profile selects. | anyone |
+| `spellbook runtime-dir claude` | Print the runtime folder that a launch would use. Builds and launches nothing. | anyone |
+| `spellbook sync` | Rebuild runtimes from their profiles. `--harness`, `--account` and `--tool` narrow it; `--force` rebuilds even when nothing changed. | anyone |
+| `spellbook add <kind> <name>` | Add a piece to your draft profile, e.g. `add skill tdd`. Adding a rule also adds the boot hook. | anyone |
+| `spellbook save <name>` | Save the draft as a new profile. Never overwrites an existing one. | owner |
+| `spellbook use [--account a] <profile>` | Map the current folder to a profile (and account, default `personal`). | owner |
+| `spellbook add-tool codex --harness <profile>` | Add Claude or Codex to an existing profile. Shared rules and skills carry over; tool-specific settings do not. | owner |
+| `spellbook init [folder]` | Create a project harness (`<folder>/.spellbook/`) for project-specific pieces. | owner |
+| `spellbook trust <folder>` / `untrust <folder>` | Allow or stop a project harness from being used. Untrusted project harnesses are ignored. | owner |
+| `spellbook vendor install` | Download the pinned third-party skills, check each one against its reviewed fingerprint, and install the ones that match. | owner |
+| `spellbook vendor seed --from <folder>` | Install third-party skills **without downloading**, by copying them from a folder where they are already installed (for example, an older setup). Each copy is checked against the same reviewed fingerprints; anything that does not match is skipped and reported. | owner |
+| `spellbook orca` | Start the Orca app with a global profile. Quit Orca first. | owner |
+
+**Owner operations** ask you to type the install folder's name to confirm, and refuse to run inside agent sessions. Agents can still use `add`, `list`, `show`, `sync` and launches.
+
+Both `vendor` commands print `installed N, unchanged M, skipped K` and keep any working install when something fails. See [vendor installation](docs/vendor-install.md).
+
+## 📜 Profiles
+
+A profile is a small TOML file:
+
+```toml
+tools    = ["claude"]          # required: claude and/or codex
+rules    = ["core"]            # rules need the "boot" hook
+skills   = ["tdd"]
+hooks    = ["boot", "guards"]
+plugins  = []
+settings = ["permissions"]
+```
+
+- **Where pieces come from:** `local/<kind>/` first, then `catalog/<kind>/`. Project pieces come before global ones. Guards and permissions always come from the global catalog, so a project cannot weaken them.
+- **Private profiles:** put them in `local/profiles/`. They shadow shipped profiles of the same name and appear in `list`, `show` and mappings.
+- **Making one:** `spellbook add ...` edits a draft in `state/draft.toml` (started from your current profile); `spellbook save <name>` turns it into a profile; `spellbook sync` builds it.
+- **Project harness:** a project can have its own `<project>/.spellbook/` with the same layout minus `engine/`. The nearest trusted one above the current folder is used. See [project harness](docs/project-harness.md) and [plugin installation](docs/plugin-install.md).
+
+## 🧙 Accounts and folder mappings
+
+- `--account` picks the login; `--harness` picks the profile. Account names cannot reuse a profile name.
+- **How a launch chooses:** a flag wins; otherwise the nearest folder mapping; otherwise the default account `personal` and the `full` profile. The launcher prints what it chose and why.
+- **Mappings** are lines of `<path> <account> <profile>` in `local/` (global) or the project harness. `spellbook use` writes them for you.
+- Each account has its own runtime folders, so logins never mix. Moving a Claude runtime folder means logging in again.
+
+```sh
+cd /path/to/project
+spellbook use --account work vanilla     # owner terminal
+spellbook claude                         # work + vanilla
+spellbook codex --account personal       # personal + vanilla
+```
+
+More in [accounts and harnesses](docs/accounts.md).
+
+## 🛡️ Safety
+
+**Guards** inspect agent tool calls and block risky ones, such as skipping Git hooks or editing spellbook's own controls. They are a safety net, not a sandbox. Read the [threat model](docs/guards-threat-model.md) for what they cover and what they knowingly do not.
+
+**Pre-push scan.** `engine/git-hooks/pre-push` checks every push before it leaves your machine:
+
+- content checks for secrets, private paths and personal data;
+- **Gitleaks 8.30.1+** over the pushed commits and **Semgrep 1.187.0+** over the changed files, with offline rules;
+- a brand-new branch is scanned in full, so a secret added and later removed still blocks.
+
+ERROR findings block the push; WARNING findings print. Install both scanners on your `PATH`. To make them required, run `git config --global pre-push.requireScanner true`. Agents cannot skip the hook. Details in [static scan](docs/static-scan.md).
+
+**GitHub.** A secret-scan workflow runs on every push and weekly over all history. It finds secrets after upload, so a finding means: **rotate the secret immediately**, then clean the history.
+
+## ✨ Maintaining spells
+
+- Commit and push inside `catalog/plugins/spells` first, then commit the updated submodule pointer in spellbook.
+- Install `engine/git-hooks/pre-push` in the spells repo too; spellbook's hook does not cover it.
+- `build/` and `state/spells.json` stay machine-only. `sync` rebuilds the Claude copy of the spells when it is stale.
+
+## 📚 Further reading
+
+| Document | Covers |
+|---|---|
+| [launching.md](docs/launching.md) | launch details, shims, status lines, env links, Orca |
+| [accounts.md](docs/accounts.md) | accounts, profiles, mappings and logins |
+| [project-harness.md](docs/project-harness.md) | per-project setup |
+| [plugin-install.md](docs/plugin-install.md) | how plugins get installed |
+| [vendor-install.md](docs/vendor-install.md) | third-party skills: install and seed |
+| [guards-threat-model.md](docs/guards-threat-model.md) | what the guards cover and accept |
+| [static-scan.md](docs/static-scan.md) | the pre-push scan in depth |
+| [spells README](catalog/plugins/spells/README.md) | the skills repo |
+
+<p align="center"><em>🌟 Spells cast with care: every guard on, every hook honoured.</em></p>

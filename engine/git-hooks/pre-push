@@ -1,0 +1,113 @@
+#!/bin/sh
+# Pre-push security check for repositories published outside this machine (opt in per repo: ln -s ~/.spellbook/engine/git-hooks/pre-push <repo>/.git/hooks/pre-push).
+# Checks every commit the push would send, history included: a secret added then removed still blocks.
+#   content: added lines and file names against secret patterns, absolute home paths, local/denylist,
+#            and email addresses other than GitHub no-reply or example domains
+#   metadata: author/committer email must be GitHub no-reply or in the allow-list: pre-push.<remote>.allowedEmail when that remote
+#             has one, else pre-push.allowedEmail; messages against the denylist and local/commit-message-deny
+# Fails closed: anything that cannot be checked blocks the push. Only the owner may bypass with git push --no-verify.
+
+# Use byte semantics when parsing git output and text containing invalid UTF-8.
+LC_ALL=C; export LC_ALL
+self=$(realpath "$0" 2>/dev/null || printf '%s' "$0")
+scripts_dir=$(cd "$(dirname "$self")" && pwd -P)
+remote=$1
+fail=0
+block() { printf 'pre-push: %s\n' "$1" >&2; fail=1; }
+
+"$scripts_dir/validate-patterns.sh" "$scripts_dir/secret-patterns.ere" || { block "secret patterns are empty or invalid; nothing was checked"; exit 1; }
+work=$(mktemp -d) || { block "cannot create a temporary directory; nothing was checked"; exit 1; }
+trap 'rm -rf "$work"' EXIT
+# Replay the exact ref input to both stages.
+cat >"$work/stdin" || exit 1
+scan() {
+  "$scripts_dir/static-scan" "$@" <"$work/stdin" || return $?
+  global_root=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
+    git -C "$scripts_dir/../.." rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || global_root=
+  case "$global_root" in
+    */.git) global_root=$(dirname "$global_root") ;;
+    *) global_root=$(cd "$scripts_dir/../.." && pwd -P) ;;
+  esac
+  scanner="$global_root/local/scripts/git-hooks/pre-push-scan"
+  if [ ! -e "$scanner" ] && [ ! -L "$scanner" ]; then
+    echo "pre-push: optional extra scanner missing; skipped" >&2
+    return 0
+  fi
+  canonical=$(realpath "$scanner" 2>/dev/null) || return 1
+  case "$canonical" in "$global_root"/*) ;; *) echo "pre-push: static scanner outside global root" >&2; return 1 ;; esac
+  if [ -L "$scanner" ] || [ ! -f "$scanner" ] || [ ! -x "$scanner" ]; then
+    echo "pre-push: static scanner must be a regular executable file, not a symlink" >&2
+    return 1
+  fi
+  "$scanner" "$@" <"$work/stdin"
+}
+denylist=$work/denylist
+"$scripts_dir/overlay-list.sh" denylist >"$denylist" || { block "local/denylist could not be read; nothing was checked"; exit 1; }
+message_deny=$work/message-deny
+"$scripts_dir/overlay-list.sh" commit-message-deny >"$message_deny" || { block "local/commit-message-deny could not be read; nothing was checked"; exit 1; }
+
+check() { # label, show (lines|files), file, grep options...: block on a match in the file; a grep error blocks too
+  label=$1 show=$2 text=$3; shift 3
+  [ -s "$text" ] || return
+  hits=$(grep -a "$@" "$text"); status=$?
+  if [ $status -gt 1 ]; then block "$label: pattern could not be read (grep exit $status)"; return; fi
+  [ -n "$hits" ] || return
+  # A matched secret is reported by commit and file only, so it never reaches a terminal or transcript.
+  if [ "$show" = files ]; then hits=$(printf '%s\n' "$hits" | sed 's/: .*//' | sort -u); else hits=$(printf '%s\n' "$hits" | cut -c1-160); fi
+  block "$label:
+$hits"
+}
+
+"$scripts_dir/push-revisions.sh" "$remote" <"$work/stdin" >"$work/revisions" || { block "could not read the pushed refs; nothing was checked"; exit 1; }
+commits=""
+while read -r local_sha revisions; do
+  range=$(git rev-list $revisions) || { block "could not list commits for $local_sha"; exit 1; }
+  commits="$commits $range"
+done <"$work/revisions"
+[ -n "$(printf '%s' "$commits" | tr -d ' \n')" ] || { scan "$@"; exit $?; }
+
+added=$work/added text_added=$work/text-added meta=$work/meta; : >"$added"; : >"$text_added"; : >"$meta"
+# A remote's own list replaces the repo-wide one: an identity allowed on one remote must not leak to another.
+allowed=$(git config --get-all "pre-push.$remote.allowedEmail" 2>/dev/null) || allowed=$(git config --get-all pre-push.allowedEmail || true)
+for c in $commits; do
+  short=$(git rev-parse --short "$c")
+  git diff-tree --root -m -r --no-commit-id --name-only -z --diff-filter=ACMR "$c" >"$work/names0" || { block "cannot read pushed file names"; exit 1; }
+  "$scripts_dir/check-file-names.sh" "$work/names0" || block "credential file name in $short; push blocked"
+  # Force secret scanning through attributes; fuzzy checks classify the actual committed blob.
+  git show --no-textconv --diff-merges=first-parent --format= --text --src-prefix=a/ --dst-prefix=b/ -U0 --no-color --no-ext-diff --diff-filter=ACMR "$c" >"$work/raw" || { block "git show failed for $short"; exit 1; }
+  python3 -I "$scripts_dir/text-diff.py" "$c" "$work/raw" >"$work/text-raw" || { block "could not classify pushed blobs"; exit 1; }
+  for kind in all text; do
+    if [ "$kind" = all ]; then source=$work/raw; output=$added; else source=$work/text-raw; output=$text_added; fi
+    tr -d '\000' <"$source" >"$work/diff" || { block "could not read the diff of $short"; exit 1; }
+    awk -v c="$short" '
+      /^diff --git / { header = 1; next }
+      header && /^\+\+\+ / { file = substr($0, 7); print c " " file ": (file name) " file; next }
+      /^@@/ { header = 0; next }
+      !header && /^\+/ { print c " " file ": " substr($0, 2) }' "$work/diff" >>"$output" || { block "awk failed while reading $short; nothing was checked"; exit 1; }
+  done
+  # Identity is checked by the email rule alone: the account handle in a no-reply address is public by design
+  git show -s --format="$short message: %B" "$c" >>"$meta" || { block "could not read the message of $short"; exit 1; }
+  for email in $(git show -s --format='%ae %ce' "$c"); do
+    case "$email" in *@users.noreply.github.com) continue ;; esac
+    printf '%s\n' "$allowed" | grep -qixF -- "$email" && continue
+    block "$short uses a non no-reply email: $email (use your GitHub no-reply address, or allow it: git config --add pre-push.$remote.allowedEmail <email>)"
+  done
+done
+
+check "possible secret" files "$added" -E -f "$scripts_dir/secret-patterns.ere"
+check "possible secret in a commit message" files "$meta" -E -f "$scripts_dir/secret-patterns.ere"
+check "absolute home path (use ~ or a placeholder)" lines "$text_added" -E -f "$scripts_dir/home-path.ere"
+# Addresses are extracted first and filtered one by one: filtering whole lines let a real address ride along with an allowed one.
+emails=$(grep -aoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' "$text_added" | grep -viE '@(users\.noreply\.github\.com|example\.(com|org|net)|[A-Za-z0-9.-]+\.(invalid|test))$' | sort -u)
+[ -n "$emails" ] && block "email address in content (use an example.com placeholder):
+$(printf '%s\n' "$emails" | cut -c1-160)"
+if [ -s "$denylist" ]; then
+  check "private name from local/denylist" lines "$text_added" -i -E -f "$denylist"
+  check "private name from local/denylist in a commit message" lines "$meta" -i -E -f "$denylist"
+fi
+[ -s "$message_deny" ] && check "commit message matches local/commit-message-deny" lines "$meta" -i -E -f "$message_deny"
+
+[ $fail = 0 ] || echo "pre-push: push blocked. Fix the commits (amend or rebase), or have the owner run git push --no-verify in their own terminal." >&2
+[ "$fail" = 0 ] || exit "$fail"
+scan "$@"
+exit $?

@@ -1,0 +1,59 @@
+rules:
+  - id: python-shell-execution
+    languages: [python]
+    severity: ERROR
+    message: Avoid shell execution; use argument arrays.
+    pattern-either:
+      - pattern: subprocess.$FUNC(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+  - id: python-input-evaluation
+    languages: [python]
+    severity: ERROR
+    message: Do not evaluate user input.
+    pattern-either:
+      - pattern: eval(input(...))
+      - pattern: exec(input(...))
+  - id: python-insecure-tempfile
+    languages: [python]
+    severity: ERROR
+    message: Use securely created temporary files.
+    pattern: tempfile.mktemp(...)
+  - id: hardcoded-secret
+    languages: [generic]
+    severity: ERROR
+    message: Replace hardcoded credentials with secret storage.
+    pattern-regex: '(?i)\b(?:password|api_key|secret_key|token|private_key|client_secret)\s*=\s*["\x27][A-Za-z0-9_+/=-]{16,}["\x27]|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b'
+  - id: curl-pipe-shell
+    languages: [generic]
+    severity: ERROR
+    message: Download and inspect scripts before execution.
+    pattern-regex: '\bcurl\b[^\n|]*\|\s*(?:sh|bash)\b'
+  - id: wget-pipe-shell
+    languages: [generic]
+    severity: ERROR
+    message: Download and inspect scripts before execution.
+    pattern-regex: '\bwget\b[^\n|]*\|\s*(?:sh|bash)\b'
+  - id: python-dynamic-evaluation
+    languages: [python]
+    severity: WARNING
+    message: Review dynamic evaluation for untrusted input.
+    pattern-either:
+      - pattern: eval($VALUE)
+      - pattern: exec($VALUE)
+  - id: python-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Use safe deserialization for untrusted input.
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., yaml.SafeLoader, ...)
+  - id: shell-eval
+    languages: [bash]
+    severity: ERROR
+    message: Do not evaluate shell variables as commands.
+    pattern: eval ...

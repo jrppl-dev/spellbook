@@ -1,0 +1,13 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "Bash|exec_command|shell_command|write_stdin|local_shell",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 -I {global}/engine/codex-guard-hook {piece}/pr-write-guard.py"
+        }
+      ]
+    }
+  ]
+}

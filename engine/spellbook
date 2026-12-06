@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""spellbook: pick a profile, build its runtime folder, launch Claude or Codex.
+
+Profiles select isolated runtime folders for each tool.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from spellbook_lib.launcher import launch, runtime_dir, init_project, use, sync, confirm_owner_change
+from spellbook_lib.trust import set_trusted
+from spellbook_lib.orca import launch_orca
+from spellbook_lib import draft, vendor
+from spellbook_lib.boot import BOOT_BUDGET_CHARS, collect_rules, rule_section, validate_core_budget
+from spellbook_lib.resolve import resolve, resolve_profile, profile_path
+from spellbook_lib.profile import KINDS, NAME, TOOLS, ProfileError, load_profile  # noqa: E402
+from spellbook_lib.tool_enable import add_tool
+
+ROOT = Path(__file__).resolve().parent.parent  # the global install: engine/ lives only there
+
+
+
+def cmd_list(args) -> int:
+    active = resolve(Path.cwd(), ROOT, Path.home())
+    names = {path.stem for root in (ROOT, active.root)
+             for store in ('local/profiles', 'profiles') for path in (root / store).glob('*.toml')}
+    for name in sorted(names):
+        print(name)
+    return 0
+
+
+def cmd_show(args) -> int:
+    try:
+        if not NAME.fullmatch(args.profile):
+            raise ProfileError(f'invalid profile name {args.profile!r}')
+        active = resolve(Path.cwd(), ROOT, Path.home())
+        path = profile_path(active, args.profile, ROOT)
+        profile = load_profile(path)
+    except ProfileError as error:
+        print(f"spellbook: {error}", file=sys.stderr)
+        return 1
+    resolved = resolve_profile(active, args.profile, ROOT)
+    rules = collect_rules(resolved.pieces["rules"])
+    validate_core_budget(rules)
+    size = len("\n\n".join(rule_section(rule) for rule in rules))
+    print(f"boot context: {size} chars / {BOOT_BUDGET_CHARS}")
+    if size >= BOOT_BUDGET_CHARS * 0.9:
+        print(f"boot budget: {BOOT_BUDGET_CHARS - size} chars remaining before project additions; "
+              "optional rules may be omitted at session start")
+    print(f"profile {profile.name}")
+    print(f"  tools     {', '.join(profile.tools)}")
+    for kind in KINDS:
+        print(f"  {kind:<9} {', '.join(profile.pieces(kind)) or '-'}")
+    return 0
+
+
+class DeprecatedHarness(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        print('spellbook: --profile is deprecated; use --harness', file=sys.stderr)
+        setattr(namespace, self.dest, values)
+
+
+def selection_flags(parser):
+    parser.add_argument('--account')
+    parser.add_argument('--harness', dest='profile')
+    parser.add_argument('--profile', dest='profile', action=DeprecatedHarness)
+
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(prog="spellbook", description=__doc__.splitlines()[0])
+    sub = top.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="list profiles").set_defaults(run=cmd_list)
+    show = sub.add_parser("show", help="show a profile's pieces")
+    show.add_argument("profile")
+    show.set_defaults(run=cmd_show)
+    runtime = sub.add_parser('runtime-dir', help='print the selected runtime without launching')
+    runtime.add_argument('tool', choices=('claude', 'codex'))
+    selection_flags(runtime)
+    runtime.set_defaults(run=lambda args: print(runtime_dir(ROOT, args.tool, args.account, args.profile)) or 0)
+    init = sub.add_parser('init', help='create a project harness')
+    init.add_argument('directory', nargs='?', type=Path, default=Path.cwd())
+    init.set_defaults(run=lambda args: init_project(args.directory) or 0)
+    for command in ('trust', 'untrust'):
+        trust = sub.add_parser(command, help='edit trusted project folders')
+        trust.add_argument('directory', type=Path)
+        trust.set_defaults(run=lambda args, command=command: set_trusted(ROOT, args.directory, command == 'trust') or 0)
+    use_parser = sub.add_parser('use', help='select a profile for this folder')
+    use_parser.add_argument('harness')
+    use_parser.add_argument('--account', default='personal')
+    use_parser.set_defaults(run=lambda args: use(ROOT, args.harness, args.account) or 0)
+    sync_parser = sub.add_parser('sync', help='render profile runtimes')
+    selection_flags(sync_parser)
+    sync_parser.add_argument('--tool', choices=('claude', 'codex'))
+    sync_parser.add_argument('--force', action='store_true')
+    sync_parser.set_defaults(run=lambda args: sync(ROOT, args.profile, args.tool, args.force, args.account) or 0)
+    vendor_parser = sub.add_parser('vendor', help='install reviewed third-party skills (owner only)')
+    vendor_sub = vendor_parser.add_subparsers(dest='vendor_command', required=True)
+    vendor_sub.add_parser('install', help='fetch and verify pinned skills').set_defaults(run=lambda args: vendor.install(ROOT) or 0)
+    seed_parser = vendor_sub.add_parser('seed', help='verify and copy an installed skill store offline')
+    seed_parser.add_argument('--from', dest='source', type=Path, required=True)
+    seed_parser.set_defaults(run=lambda args: vendor.seed(ROOT, args.source))
+    add = sub.add_parser('add', help='add a piece to the current draft')
+    add.add_argument('kind')
+    add.add_argument('name')
+    add.set_defaults(run=lambda args: draft.add(resolve(Path.cwd(), ROOT, Path.home()), ROOT, Path.cwd(), args.kind, args.name) or 0)
+    enable = sub.add_parser('add-tool', help='add Claude or Codex to an existing harness (owner only)')
+    enable.add_argument('tool', choices=TOOLS)
+    enable.add_argument('--harness', required=True)
+    enable.set_defaults(run=lambda args: add_tool(ROOT, args.tool, args.harness) or 0)
+    save = sub.add_parser('save', help='save the draft as a profile')
+    save.add_argument('name')
+    save.set_defaults(run=lambda args: draft.save(resolve(Path.cwd(), ROOT, Path.home()), args.name) or 0)
+    for tool in ('claude', 'codex'):
+        sub.add_parser(tool, help=f'launch {tool} [--account a] [--harness h] [args...]', add_help=False)
+    orca = sub.add_parser('orca', help='start Orca with a global profile (owner only)')
+    selection_flags(orca)
+    orca.set_defaults(run=lambda args: launch_orca(ROOT, args.profile, account=args.account))
+    return top
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    try:
+        if argv and argv[0] in ('claude', 'codex'):
+            return launch(ROOT, argv[0], argv[1:])
+        args = parser().parse_args(argv)
+        return args.run(args)
+    except (ValueError, OSError) as error:
+        print(f"spellbook: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,11 @@
+{
+  "codex": {
+    "mcp_servers": {
+      "context7": {"url": "https://mcp.context7.com/mcp"},
+      "chrome-devtools": {
+        "command": "npx",
+        "args": ["-y", "chrome-devtools-mcp@1.12.0", "--no-usage-statistics", "--no-performance-crux"]
+      }
+    }
+  }
+}

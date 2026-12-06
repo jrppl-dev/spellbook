@@ -1,0 +1,6 @@
+# Machine-only and built folders: never committed
+/local/
+/runtime/
+/state/
+__pycache__/
+/.idea/

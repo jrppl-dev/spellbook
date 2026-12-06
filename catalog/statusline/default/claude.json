@@ -1,0 +1,5 @@
+{
+  "type": "command",
+  "command": "bash {piece}/statusline.sh",
+  "refreshInterval": 60
+}

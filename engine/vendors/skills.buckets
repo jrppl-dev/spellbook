@@ -1,0 +1,5 @@
+# Per-tool skill exceptions. Every skill not listed here lives once in ~/.spellbook/skills/shared/ and is linked into both tools.
+# name<TAB>bucket<TAB>reason
+impeccable	claude	installer writes a provider-specific build
+impeccable	codex	installer writes a provider-specific build
+context-budget	claude	Claude Code-specific context diagnostics

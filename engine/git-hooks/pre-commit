@@ -1,0 +1,91 @@
+#!/bin/sh
+# Keeps the shared harness free of machine-local and private content (AGENTS.md, "The harness itself").
+# Checks only what this commit adds. Private names live in local/denylist so this file never names them.
+# Fails closed: a pattern grep cannot read blocks the commit instead of passing it unchecked.
+# Use byte semantics when parsing git output and text containing invalid UTF-8.
+LC_ALL=C; export LC_ALL
+# Through a symlink (a repo wired to this harness), $0 is the link: resolve it so the pattern files are found beside the hook.
+self=$(realpath "$0" 2>/dev/null || printf '%s' "$0")
+scripts_dir=$(cd "$(dirname "$self")" && pwd -P)
+fail=0
+block() { printf 'pre-commit: %s\n' "$1" >&2; fail=1; }
+work=$(mktemp -d) || { echo "pre-commit: cannot create a temporary directory; nothing was checked" >&2; exit 1; }
+trap 'rm -rf "$work"' EXIT
+
+# A local/ folder at any depth is unversioned: only its own rules may name a developer's folders (policy-guards.md, Directories).
+# NUL-separated so git never quotes a name (non-ASCII, tab, quote or backslash), which would hide the local/ segment.
+git diff --no-textconv --cached --name-only -z --diff-filter=ACMR >"$work/names0" || { block "git diff failed; nothing was checked"; exit 1; }
+"$scripts_dir/check-file-names.sh" "$work/names0" || block "credential file name; commit blocked"
+tr '\000' '\n' <"$work/names0" >"$work/names" || { block "could not read the staged file names; nothing was checked"; exit 1; }
+overlay_paths=$(grep -E '(^|/)local(/|$)' "$work/names"); status=$?
+[ $status -le 1 ] || { block "could not read the staged file names; nothing was checked"; exit 1; }
+[ -z "$overlay_paths" ] || block "local/ folders are this machine's overlay and are never committed: $(printf '%s' "$overlay_paths" | tr '\n' ' ')"
+
+# Secrets inspect forced-text diffs even for binary blobs or paths marked -diff.
+# Fuzzy checks use only blobs without NUL bytes, independently of .gitattributes.
+git diff --no-textconv --cached --text --src-prefix=a/ --dst-prefix=b/ -U0 --no-color --no-ext-diff --diff-filter=ACMR >"$work/raw" || { block "git diff failed; nothing was checked"; exit 1; }
+python3 -I "$scripts_dir/text-diff.py" '' "$work/raw" >"$work/text-raw" || { block "could not classify staged blobs; nothing was checked"; exit 1; }
+tr -d '\000' <"$work/raw" >"$work/diff" || { block "could not read the staged diff; nothing was checked"; exit 1; }
+added_lines() {
+  awk '
+    /^diff --git / { header = 1; next }
+    header && /^\+\+\+ / { file = substr($0, 7); next }
+    /^@@/ { header = 0; next }
+    !header && /^\+/ { print file ": " substr($0, 2) }' "$1" >"$2" || { block "awk failed while reading the staged diff; nothing was checked"; exit 1; }
+}
+added_lines "$work/diff" "$work/added"
+tr -d '\000' <"$work/text-raw" >"$work/text-diff" || { block "could not read text diff"; exit 1; }
+added_lines "$work/text-diff" "$work/text-added"
+[ -s "$work/added" ] || exit $fail
+
+block_matching() { # label, lines|files, added-lines file, grep options...: block when an added line matches; a grep error blocks too
+  label=$1 show=$2 lines_file=$3; shift 3
+  hits=$(grep -a "$@" "$lines_file"); status=$?
+  if [ $status -gt 1 ]; then block "$label: the pattern could not be read (grep exit $status); fix it before committing"; return; fi
+  [ -n "$hits" ] || return
+  # A matched secret is reported by file only, so it never reaches a terminal or an agent transcript.
+  if [ "$show" = files ]; then hits=$(printf '%s\n' "$hits" | sed 's/: .*//' | sort -u); else hits=$(printf '%s\n' "$hits" | cut -c1-160); fi
+  block "$label:
+$hits"
+}
+block_matching "absolute home path (use ~ or a placeholder)" lines "$work/text-added" -E -f "$scripts_dir/home-path.ere"
+if "$scripts_dir/validate-patterns.sh" "$scripts_dir/secret-patterns.ere"; then
+  block_matching "possible secret" files "$work/added" -E -f "$scripts_dir/secret-patterns.ere"
+else
+  block "secret patterns are empty or invalid; nothing was checked"
+fi
+denylist=$work/denylist
+"$scripts_dir/overlay-list.sh" denylist >"$denylist" || block "local/denylist could not be read; nothing was checked against it"
+if [ -s "$denylist" ]; then
+  block_matching "private name from local/denylist (move it to local/)" lines "$work/text-added" -i -E -f "$denylist"
+else
+  echo "pre-commit: warning: no local/denylist, so private names were not checked (expected on a fresh clone or in CI)" >&2
+fi
+
+# Home folders: versioned files name only the harness's own folders (~/.spellbook, ~/.spellbook-*, ~/.spell-*) and the default
+# locations of the tools it configures, listed in home-dir-allow.ere. Test files are skipped: they build a throwaway HOME and name
+# fixture folders in it. Every stage fails closed.
+allow=$scripts_dir/home-dir-allow.ere
+if "$scripts_dir/validate-patterns.sh" "$allow"; then
+  grep -a -v -E '^([^:]*/)?(tests?/[^:]*|[^/:]*\.test\.[^/:]*|test_[^/:]*): ' "$work/text-added" >"$work/added-nontest"; status=$?
+  [ $status -le 1 ] || { block "could not separate test files from the staged lines; nothing was checked"; exit 1; }
+  # One "<component><TAB><file>" line per reference, every reference of a line. A reference starts a word, so HEAD~/x or a URL
+  # path segment is not one; trailing dots (sentence ends) are not part of the name.
+  awk '{
+    sep = index($0, ": "); file = substr($0, 1, sep - 1); rest = " " substr($0, sep + 2)
+    while (match(rest, /[^A-Za-z0-9_~\/.-]((~|[$]HOME|[$][{]HOME[}]|"[$]HOME"|"[$][{]HOME[}]"|__HOME__)\/[.]?[A-Za-z0-9_][A-Za-z0-9_.-]*|Path[.]home[(][)] *\/ *["\047][.]?[A-Za-z0-9_][A-Za-z0-9_.-]*)/)) {
+      name = substr(rest, RSTART + 1, RLENGTH - 1); rest = substr(rest, RSTART + RLENGTH)
+      sub(/^.*[\/"\047]/, "", name); sub(/[.]+$/, "", name)
+      if (name != "") print name "\t" file
+    } }' "$work/added-nontest" >"$work/homes" || { block "awk failed while reading home folder references; nothing was checked"; exit 1; }
+  sed "s/.*/^(&)$(printf '\t')/" "$allow" >"$work/allow-anchored" || { block "could not read $allow; nothing was checked"; exit 1; }
+  outside=$(grep -a -v -E -f "$work/allow-anchored" "$work/homes"); status=$?
+  [ $status -le 1 ] || { block "home folder allow list could not be applied (grep exit $status); fix it before committing"; exit 1; }
+  [ -z "$outside" ] || block "home folder outside ~/.spellbook, ~/.spellbook-*, ~/.spell-* and the tools' default locations (move it to local/ or use a placeholder such as ~/<dir>):
+$(printf '%s\n' "$outside" | awk -F '\t' '{ print $2 ": " $1 }' | cut -c1-160)"
+else
+  block "home folder allow list $allow is missing, empty or invalid; nothing was checked"
+fi
+
+[ $fail = 0 ] || echo "pre-commit: commit blocked; move private content to local/ (see README, \"Machine-local overlay\")." >&2
+exit $fail
