@@ -1225,6 +1225,43 @@ class GitHooksGuard(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("failed", result.stderr)
 
+    def test_handoff_launcher_runs_but_protected_writes_stay_blocked(self):
+        scripts = self.tree / "catalog/plugins/spells/plugins/spell/skills/handoff/scripts"
+        scripts.mkdir(parents=True)
+        launcher = scripts / "continue.sh"
+        launcher.write_text("fixture")
+        (scripts / "other.sh").write_text("fixture")
+        project = self.tree / "project"
+        project.mkdir()
+        for command in (f"bash {launcher} codex demo-task {project}",
+                        f"bash {launcher} --fresh claude {project}",
+                        f"bash {launcher} --account work codex demo-task {project}"):
+            with self.subTest(command=command):
+                result = run(self.tree, command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        guard = self.tree / "catalog/hooks/guards/guard_common.py"
+        for command in (f"bash {scripts / 'other.sh'} codex demo-task {project}",
+                        f"bash {self.tree / 'catalog/other.sh'} codex demo-task {project}",
+                        f"sh {launcher} codex demo-task {project}",
+                        f"bash -x {launcher} codex demo-task {project}",
+                        f"cd {self.tree} && bash {launcher.relative_to(self.tree)} codex demo-task {project}",
+                        f"bash {launcher} codex demo-task {self.tree / 'catalog'}",
+                        f"bash {launcher} codex demo-task {project} > {guard}",
+                        f"bash -c 'echo x > {guard}'",
+                        f"bash -c 'bash {launcher} codex demo-task {project} > {guard}'",
+                        f"echo x > {launcher}",
+                        f"cp /tmp/x {launcher}"):
+            with self.subTest(command=command):
+                result = run(self.tree, command)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("protected", result.stderr)
+
+    def test_substitution_after_quoted_separator_is_parsed(self):
+        result = run(self.tree, 'echo "a: $(grep -c x "$f") b; c: $(grep -c y "$f")"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = run(self.tree, 'for f in a b; do echo "$f; $(wc -l "$f")"; done')
+        self.assertNotIn("failed (", result.stderr)
+
     def test_unreadable_input_blocks(self):
         hook = self.tree / "catalog" / "hooks" / "guards" / "git-hooks-guard.py"
         result = subprocess.run([sys.executable, "-I", str(hook)], input="not json", capture_output=True, text=True)

@@ -723,7 +723,10 @@ def shell_text(source: str, start: int = 0, closing: str = '', depth: int = 0, h
             body_start = index + 2
             prefix = re.split(r'[;&|\n()]', source[start:index])[-1]
             # Only a substitution following a command word is an argument.
-            prefix_words = shlex.split(prefix + ('"' if quote == '"' else ''))
+            try:
+                prefix_words = shlex.split(prefix + ('"' if quote == '"' else ''))
+            except ValueError:   # the separator split ignores quotes; non-argument is the stricter reading
+                prefix_words = []
             argument = (source.startswith('$(', index) and bool(prefix_words)
                         and prefix_words[0] in {'git', 'gh', 'glab', 'orca', 'echo', 'printf'})
             _, _, end = shell_text(source, body_start, ')', depth + 1, argument)
@@ -1535,12 +1538,32 @@ def readonly_command(words):
     return False
 
 
+HANDOFF_LAUNCHER = Path('catalog/plugins/spells/plugins/spell/skills/handoff/scripts/continue.sh')
+
+
+def runs_handoff_launcher(words):
+    """`bash <absolute path to an installed handoff continue.sh> ...`: bash only reads that script."""
+    if len(words) < 2 or words[0] != 'bash':
+        return False
+    raw = re.sub(r'\$\{HOME\}|\$HOME(?![A-Za-z_0-9])', lambda _: str(Path.home()), words[1])
+    if any(char in raw for char in ('$', '`', '*', '?', '[', '{')):
+        return False
+    script = Path(raw).expanduser()
+    if not script.is_absolute():
+        return False
+    folded = write_protection().folded
+    return any(folded(script.resolve()) == folded((root / HANDOFF_LAUNCHER).resolve())
+               for root in (Path(__file__).resolve().parents[3], Path.home() / '.spellbook'))
+
+
 def command_path_operands(words):
     """Conservatively treat arguments, option values and attached short values as paths."""
     if not words or readonly_command(words):
         return []
     name = Path(words[0]).name.casefold()
     args = words[1:]
+    if runs_handoff_launcher(words):
+        args = words[2:]   # The launcher's own arguments keep the generic check below.
     if name == 'find':
         return find_path_operands(words)
     if name == 'rsync':
