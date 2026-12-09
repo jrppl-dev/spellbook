@@ -1351,6 +1351,7 @@ def command_segments(command: str, depth: int = 0, heredoc_argument: bool = Fals
 
 TRUST_TERMS = ('trusted-folders', 'folder-profiles', 'codex_home', 'runtime/codex/',
                'set_trusted', 'use_profile', 'save_draft', 'draft.save')
+RUNTIME_TRUST_TERMS = {'codex_home', 'runtime/codex/'}   # Rendered runtime state, not the trust store.
 SCANNER_TERMS = ('local/scripts/git-hooks', 'pre-push-scan')
 ORCA_CLI = {'orca', '$ORCA_CLI_COMMAND', '${ORCA_CLI_COMMAND:-orca}'}
 
@@ -1448,7 +1449,9 @@ def write_target_reason(raw: str, cwd: Path, ancestors: bool = False):
 
 
 READ_ONLY = {'cat', 'less', 'head', 'tail', 'grep', 'rg', 'wc', 'ls', 'stat', 'file', 'diff',
-             'echo', 'printf', 'ps', 'pgrep', 'tr', 'cmp', 'jq'}
+             'echo', 'printf', 'ps', 'pgrep', 'tr', 'cmp', 'jq', 'printenv'}
+FIND_READ_ONLY = {'-print', '-print0', '-H', '-L', '-P', '-maxdepth', '-mindepth', '-type', '-empty',
+                  '-not', '-a', '-o', '-and', '-or'}
 
 
 def readonly_sed(words):
@@ -1510,7 +1513,7 @@ def readonly_command(words):
     if name == 'find':
         # Preserve the existing traversal-only use, without -exec/-delete/-fprint variants.
         return (not any(word in FIND_MUTATORS for word in find_expression_tokens(words))
-                and all(not word.startswith('-') or word in {'-print', '-print0', '-H', '-L', '-P'}
+                and all(not word.startswith('-') or word in FIND_READ_ONLY
                         for word in find_expression_tokens(words)))
     if name == 'git':
         index = git_invocation(words, Path.cwd())[0]
@@ -1871,11 +1874,14 @@ def command_reason(command: str, words: list[str], literal_orca: bool, redirect:
         term in normalized(target).casefold() for target in redirect for term in SCANNER_TERMS)
     if scanner_protected:
         return "the private push scanner is owner-only; it runs automatically from the pre-push hook"
-    protected = (not literal_orca and not readonly_command(words)
-                 and any(term in text for term in TRUST_TERMS)) or any(
-        term in normalized(target).casefold() for target in redirect for term in TRUST_TERMS)
-    if owner_change or protected:
+    matched = ({term for term in TRUST_TERMS if term in text}
+               if not literal_orca and not readonly_command(words) else set()) | {
+        term for target in redirect for term in TRUST_TERMS if term in normalized(target).casefold()}
+    if owner_change or matched - RUNTIME_TRUST_TERMS:
         return "trust changes are owner-only: run spellbook trust in your own terminal"
+    if matched:
+        return ("spellbook trust or runtime state is owner-only; read it with cat, grep, ls or a find "
+                "without actions, and leave changes to the owner")
     if ((NO_VERIFY.search(command) or NO_VERIFY.search(normalized(command)))
             and (not literal_orca or any(NO_VERIFY.match(arg) for arg in words[1:]))):
         return "--no-verify skips the git hooks"
