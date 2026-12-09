@@ -209,6 +209,27 @@ class CodexRender(unittest.TestCase):
         render(self.resolved(), 'codex', link_skills)
         self.assertEqual(tomllib.loads(path.read_text())['projects'][str(self.root)]['trust_level'], 'trusted')
 
+    def test_worktree_launch_keeps_main_repository_approval(self):
+        from spellbook_lib.render_codex import approval_baseline, record_approvals
+        main = self.root / 'main-repo'
+        main.mkdir()
+        git = ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid']
+        subprocess.run(['git', 'init', '-q', str(main)], check=True)
+        subprocess.run([*git, '-C', str(main), 'commit', '-q', '--allow-empty', '-m', 'fixture'], check=True)
+        worktree = self.root / 'workspace'
+        subprocess.run(['git', '-C', str(main), 'worktree', 'add', '-q', str(worktree)], check=True)
+        self.prepare()
+        runtime = render(self.resolved(), 'codex', link_skills)
+        path = runtime / 'config.toml'
+        entry = f'\n[projects.{json.dumps(str(main.resolve()))}]\ntrust_level="trusted"\n'
+        baseline = approval_baseline(runtime)
+        path.write_text(path.read_text() + entry)
+        render(self.resolved(), 'codex', link_skills, launch_cwd=worktree)
+        self.assertEqual(tomllib.loads(path.read_text())['projects'][str(main.resolve())]['trust_level'], 'trusted')
+        record_approvals(runtime, baseline, worktree)
+        render(self.resolved(), 'codex', link_skills)
+        self.assertEqual(tomllib.loads(path.read_text())['projects'][str(main.resolve())]['trust_level'], 'trusted')
+
     def test_concurrent_launch_keeps_running_session_approvals(self):
         from spellbook_lib.render_codex import approval_baseline, record_approvals
         self.prepare()

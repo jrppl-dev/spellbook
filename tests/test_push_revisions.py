@@ -48,6 +48,27 @@ class PushRevisions(unittest.TestCase):
                 self.assertEqual(set(commits), {self.tip, self.base})
                 self.assertEqual(result.stderr, '')
 
+    def test_new_ref_skips_owner_reviewed_ancestors(self):
+        self.git('config', '--add', 'pre-push.origin.reviewedCommit', self.base[:12])
+        commits, result = self.revisions()
+        self.assertEqual(commits, [self.tip])
+        self.assertEqual(result.stderr, '')
+
+    def test_reviewed_commits_count_only_for_their_remote_and_ancestry(self):
+        self.git('checkout', '-q', '-b', 'side', self.base)
+        self.git('commit', '--allow-empty', '-qm', 'side')
+        side = self.git('rev-parse', 'HEAD').strip()
+        self.git('checkout', '-q', '-')
+        for key, value, remote in (('pre-push.other.reviewedCommit', self.base, 'origin'),
+                                   ('pre-push.origin.reviewedCommit', side, 'origin'),
+                                   ('pre-push.origin.reviewedCommit', 'not-a-commit', 'origin'),
+                                   ('pre-push.origin.reviewedCommit', self.base, str(self.remote))):
+            with self.subTest(key=key, value=value, remote=remote):
+                self.git('config', '--add', key, value)
+                commits, _ = self.revisions(remote)
+                self.assertEqual(set(commits), {self.tip, self.base})
+                self.git('config', '--unset-all', key)
+
     def test_updated_ref_range_is_unchanged(self):
         commits, result = self.revisions('does-not-exist', old=self.base)
         self.assertEqual(commits, [self.tip])
