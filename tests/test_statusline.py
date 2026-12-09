@@ -12,8 +12,10 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'catalog/statusline/default/statu
 
 class Statusline(unittest.TestCase):
     def run_script(self, value, **environment):
-        result = subprocess.run(['bash', str(SCRIPT)], input=value, text=True,
-                                capture_output=True, env={**os.environ, **environment})
+        # A new session has no controlling terminal, so width comes only from the environment given here.
+        result = subprocess.run(['bash', str(SCRIPT)], input=value, text=True, capture_output=True,
+                                start_new_session=True,
+                                env={**os.environ, 'COLUMNS': '', 'STATUSLINE_WIDTH': '', **environment})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, '')
         return re.sub(r'\x1b\[[0-9;]*m', '', result.stdout)
@@ -34,14 +36,27 @@ class Statusline(unittest.TestCase):
             output = self.run_script(json.dumps(value),
                                      CLAUDE_CONFIG_DIR=f'{folder}/runtime/claude/sample/full')
             rows = output.splitlines()
-            self.assertEqual(rows[0], '▌OPERATOR sample/full')
-            self.assertIn('▌UNIT     Sample model │ RADS', rows[1])
+            self.assertEqual(rows[0], '▌OPERATOR   sample/full')
+            self.assertIn('▌CONSTRUCT  Sample model ┃ SIGNAL', rows[1])
             # No current_usage in the payload: tokens are estimated from the window and marked with "~".
-            self.assertIn('██████████ ~160k/150k ☢ HANDOFF NOW', rows[1])
-            self.assertIn('AP ███████░░░ 75% 5h', rows[2])
-            self.assertIn('HP ██████░░░░ 60% week', rows[2])
-            self.assertEqual(rows[3], '▌PERKS    SKILL research │ AGENT Explore │ MCP sample')
-            self.assertEqual(rows[4], '▌ALERT    copy: /spell:handoff <slug>')
+            self.assertIn('█' * 20 + ' ~160k/150k !! FIND AN EXIT', rows[1])
+            self.assertIn('5H ' + '█' * 15 + '░' * 5 + ' 75%', rows[2])
+            self.assertIn('WEEK ' + '█' * 12 + '░' * 8 + ' 60%', rows[2])
+            self.assertEqual(rows[3], '▌PROGRAMS   SKILL research ┃ AGENT Explore ┃ MCP sample')
+            self.assertEqual(rows[4], '▌EXIT       copy: /spell:handoff <slug>')
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq required for populated status')
+    def test_rows_padded_with_rain_to_width(self):
+        value = json.dumps({'model': {'display_name': 'Sample model'},
+                            'rate_limits': {'five_hour': {'used_percentage': 10}}})
+        with tempfile.TemporaryDirectory() as folder:
+            rows = self.run_script(value, STATUSLINE_WIDTH='100', CLAUDE_CONFIG_DIR='', HOME=folder).splitlines()
+            narrow = self.run_script(value, STATUSLINE_WIDTH='20', CLAUDE_CONFIG_DIR='', HOME=folder).splitlines()
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            self.assertEqual(len(row), 96, row)
+        self.assertTrue(rows[0].startswith('▌CONSTRUCT  Sample model '))
+        self.assertEqual(narrow[0], '▌CONSTRUCT  Sample model')
 
     @unittest.skipUnless(shutil.which('jq'), 'jq required for populated status')
     def test_external_text_and_poisoned_cache_strip_terminal_controls(self):
@@ -78,7 +93,7 @@ class Statusline(unittest.TestCase):
                 {'oauthAccount': {'emailAddress': 'user@example.com\x1b[31m'}}))
             value = json.dumps({'model': {'display_name': 'Sample model'}})
             output = self.run_script(value, CLAUDE_CONFIG_DIR=str(config), HOME=folder)
-            self.assertIn('▌OPERATOR sample/full │ user@example.com[31m', output)
+            self.assertIn('▌OPERATOR   sample/full ┃ user@example.com[31m', output)
             self.assertNotIn('\x1b', output)
 
     @unittest.skipUnless(shutil.which('jq'), 'jq required for populated status')
@@ -87,7 +102,7 @@ class Statusline(unittest.TestCase):
             value = json.dumps({'model': {'display_name': 'Sample model'}})
             output = self.run_script(value, CLAUDE_CONFIG_DIR='', HOME=folder)
             self.assertNotIn('OPERATOR', output)
-            self.assertIn('▌UNIT     Sample model', output)
+            self.assertIn('▌CONSTRUCT  Sample model', output)
 
     def test_empty_input(self):
         self.assertEqual(self.run_script('', CLAUDE_CONFIG_DIR=''), '')
