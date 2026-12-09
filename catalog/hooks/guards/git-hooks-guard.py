@@ -1538,6 +1538,8 @@ def readonly_command(words):
     return False
 
 
+REMOTE_REPOSITORY = re.compile(r'(?:[A-Za-z][A-Za-z0-9+.-]*://|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:)[^\s]+')
+CLONE_PATH_OPTIONS = {'--separate-git-dir', '--template', '--reference', '--reference-if-able'}
 HANDOFF_LAUNCHER = Path('catalog/plugins/spells/plugins/spell/skills/handoff/scripts/continue.sh')
 
 
@@ -1604,6 +1606,11 @@ def command_path_operands(words):
         if index < len(words) and (words[index] in {'checkout', 'restore', 'checkout-index'}
                                   or (words[index] == 'reset' and '--hard' in words[index + 1:])):
             return []   # Revision replacement is checked against the protected workflow separately.
+        if index < len(words) and words[index] == 'clone':
+            # The remote repository is read; a value of a path option stays checked.
+            args = [word for position, word in enumerate(args)
+                    if not (REMOTE_REPOSITORY.match(word)
+                            and (position == 0 or args[position - 1] not in CLONE_PATH_OPTIONS))]
         if index < len(words) and words[index] in {'commit', 'notes', 'tag'}:
             # Message, author and input-file option values are data, not write operands.
             kept, skip = [], False

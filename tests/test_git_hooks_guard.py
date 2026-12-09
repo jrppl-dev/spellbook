@@ -1262,6 +1262,21 @@ class GitHooksGuard(unittest.TestCase):
         result = run(self.tree, 'for f in a b; do echo "$f; $(wc -l "$f")"; done')
         self.assertNotIn("failed (", result.stderr)
 
+    def test_clone_remote_source_is_not_a_write_destination(self):
+        for command in ("git clone --depth=1 https://github.com/example/game-studio.git /tmp/game-studio-source",
+                        "git clone git@example.com:example/game-studio.git /tmp/game-studio-source",
+                        "git clone -b main ssh://git@example.com/game.git /tmp/game-source"):
+            with self.subTest(command=command):
+                result = run(self.tree, command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        for command in (f"git clone https://github.com/example/game.git {self.tree / 'catalog'}",
+                        "git clone https://github.com/example/game.git game.git",
+                        f"git clone --separate-git-dir https://x/.git https://github.com/example/game.git /tmp/game-source",
+                        f"cp /tmp/x https://example.com/.git"):
+            with self.subTest(command=command):
+                result = run(self.tree, command)
+                self.assertEqual(result.returncode, 2, result.stderr)
+
     def test_unreadable_input_blocks(self):
         hook = self.tree / "catalog" / "hooks" / "guards" / "git-hooks-guard.py"
         result = subprocess.run([sys.executable, "-I", str(hook)], input="not json", capture_output=True, text=True)
