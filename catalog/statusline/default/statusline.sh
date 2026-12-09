@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Claude Code status line (terminal only, costs no model tokens). Reads the status JSON on stdin. Needs jq.
-# Row 1: account, model, context, 5h and weekly quota. Row 2: skills, agents and MCP servers used this session.
+# Retro green-phosphor terminal look, one short row per group so the terminal never truncates a value:
+#   OPERATOR (account, login email) · UNIT and RADS (model, context) · AP and HP (5h and weekly quota left)
+#   · PERKS (skills, agents and MCP servers used this session) · ALERT (handoff command, only when due).
 # Every segment degrades to nothing when its data is absent.
 set -u
 in=$(cat)
@@ -8,19 +10,25 @@ in=$(cat)
 clean='gsub("[\u0000-\u001f\u007f-\u009f]"; "")'
 
 fmt_epoch() { date -r "$1" +%H:%M 2>/dev/null || date -d "@$1" +%H:%M; }   # BSD, then GNU
-# color by used%: green <70, yellow <90, red otherwise
-col() { local p=${1%.*}; if [ "$p" -ge 90 ]; then printf '\033[31m'; elif [ "$p" -ge 70 ]; then printf '\033[33m'; else printf '\033[32m'; fi; }
 rst=$'\033[0m'
+dim=$'\033[38;5;28m'; green=$'\033[38;5;46m'; amber=$'\033[38;5;214m'; red=$'\033[38;5;196m'
+# color by used%: green <70, amber <90, red otherwise
+col() { local p=${1%.*}; if [ "$p" -ge 90 ]; then printf '%s' "$red"; elif [ "$p" -ge 70 ]; then printf '%s' "$amber"; else printf '%s' "$green"; fi; }
+# bar <filled 0-10>: ten-cell gauge
+bar() { local i out=""; for i in 1 2 3 4 5 6 7 8 9 10; do [ "$i" -le "$1" ] && out+="█" || out+="░"; done; printf '%s' "$out"; }
+# label <NAME>: dim block marker and padded upper-case label
+label() { printf '%s▌%-8s%s' "$dim" "$1" "$rst"; }
+sep="${dim} │ ${rst}"
 want_slug=""
 
 # Runtime layout: <root>/runtime/claude/<account>/<harness>.
-row1=""
+operator=""
 config=${CLAUDE_CONFIG_DIR:-}; config=${config%/}
 case "$config" in
   */runtime/claude/*/*)
     harness=${config##*/}; parent=${config%/*}; account=${parent##*/}
     if [[ "$account" =~ ^[a-z0-9][a-z0-9_-]*$ && "$harness" =~ ^[a-z0-9][a-z0-9_-]*$ && "${parent%/*}" == */runtime/claude ]]; then
-      row1="👤 $account/$harness"
+      operator="$account/$harness"
     fi ;;
 esac
 command -v jq >/dev/null 2>&1 || exit 0
@@ -35,9 +43,15 @@ command -v jq >/dev/null 2>&1 || exit 0
     (.context_window.current_usage | if type == \"object\" then ((.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)) else null end),
     .transcript_path, (.workspace.current_dir // .cwd) ]
   | .[] | if . == null then \"\" elif type == \"string\" then $clean else tostring end" 2>/dev/null)
-[ -n "$model" ] && row1+=" · 🤖 $model"
+# The status JSON carries no account; Claude Code keeps the login in .claude.json (config dir, else home).
+email=$(jq -r ".oauthAccount.emailAddress // empty | strings | $clean" "${config:-$HOME}/.claude.json" 2>/dev/null)
 
-# Handoff bar. Every call re-sends the whole context, so cost per turn grows with the tokens sent, whatever the
+rows=()
+who="${green}${operator}${rst}"
+[ -n "$email" ] && who+="${operator:+$sep}${green}${email}${rst}"
+[ -n "$operator$email" ] && rows+=("$(label OPERATOR) $who")
+
+# Handoff gauge. Every call re-sends the whole context, so cost per turn grows with the tokens sent, whatever the
 # window size; sessions past ~150k are where the quota drains. Thresholds are therefore absolute tokens.
 # Override with HANDOFF_WARN and HANDOFF_AT; the spell harness-tokens skill reads HANDOFF_AT as its projection limit.
 HANDOFF_WARN=${HANDOFF_WARN:-100000}
@@ -48,23 +62,35 @@ est=""
 if [ -z "$tok" ] && [ -n "$ctx" ] && [ -n "$win" ]; then
   tok=$(awk -v p="$ctx" -v s="$win" 'BEGIN { printf "%d", p * s / 100 }'); est="~"
 fi
+rads=""
 if [ -n "$tok" ]; then
   filled=$(awk -v t="$tok" -v a="$HANDOFF_AT" 'BEGIN { n = int(t * 10 / a); if (n > 10) n = 10; print n }')
-  bar=""; for i in 1 2 3 4 5 6 7 8 9 10; do [ "$i" -le "$filled" ] && bar+="▓" || bar+="░"; done
   # The window percentage only decides when tokens are estimated; real tokens win otherwise.
   if [ "$tok" -ge "$HANDOFF_AT" ] || { [ -n "$est" ] && [ "${ctx%.*}" -ge 90 ]; }; then
-    c=$'\033[31m'; note=" 🔴 handoff now"; want_slug=1
-  elif [ "$tok" -ge "$HANDOFF_WARN" ]; then c=$'\033[33m'; note=" ⚠ plan handoff"; want_slug=1
-  else c=$'\033[32m'; note=""; fi
-  row1+=" · 🧠 ${c}${bar} ${est}$((tok / 1000))k/$((HANDOFF_AT / 1000))k${note}${rst}"
+    c=$red; note=" ☢ HANDOFF NOW"; want_slug=1
+  elif [ "$tok" -ge "$HANDOFF_WARN" ]; then c=$amber; note=" ⚠ PLAN HANDOFF"; want_slug=1
+  else c=$green; note=""; fi
+  rads="${dim}RADS${rst} ${c}$(bar "$filled") ${est}$((tok / 1000))k/$((HANDOFF_AT / 1000))k${note}${rst}"
 elif [ -n "$ctx" ]; then
-  row1+=" · 🧠 $(col "$ctx")${ctx%.*}%${rst} ctx"
+  rads="${dim}RADS${rst} $(col "$ctx")$(bar $(( ${ctx%.*} / 10 ))) ${ctx%.*}% ctx${rst}"
 fi
+unit=""
+[ -n "$model" ] && unit="${green}${model}${rst}"
+[ -n "$rads" ] && unit+="${unit:+$sep}$rads"
+[ -n "$unit" ] && rows+=("$(label UNIT) $unit")
+
+# AP is the 5h quota left, HP the weekly quota left: both drain as they are used.
+vitals=""
 if [ -n "$p5" ]; then
-  row1+=" · ⏳ 5h $(col "$p5")$((100 - ${p5%.*}))% left${rst}"
-  [ -n "$r5" ] && row1+=" (resets $(fmt_epoch "$r5"))"
+  left=$((100 - ${p5%.*}))
+  vitals="${dim}AP${rst} $(col "$p5")$(bar $((left / 10))) ${left}%${rst} ${dim}5h${rst}"
+  [ -n "$r5" ] && vitals+=" ${dim}reset${rst} ${green}$(fmt_epoch "$r5")${rst}"
 fi
-[ -n "$p7" ] && row1+=" · 📅 week $(col "$p7")$((100 - ${p7%.*}))% left${rst}"
+if [ -n "$p7" ]; then
+  left=$((100 - ${p7%.*}))
+  vitals+="${vitals:+$sep}${dim}HP${rst} $(col "$p7")$(bar $((left / 10))) ${left}%${rst} ${dim}week${rst}"
+fi
+[ -n "$vitals" ] && rows+=("$(label VITALS) $vitals")
 
 # Skills, subagents and MCP servers called in this session, from the transcript's tool_use blocks.
 used=""
@@ -80,18 +106,17 @@ if [ -n "$tp" ] && [ -f "$tp" ]; then
   else
     used=$(grep -F '"tool_use"' "$tp" 2>/dev/null | jq -r '
       .message.content[]? | select(.type == "tool_use") |
-      if .name == "Skill" then "📚 " + (.input.skill // empty)
-      elif (.name == "Agent" or .name == "Task") then "🤝 " + (.input.subagent_type // "general-purpose")
-      elif (.name | startswith("mcp__")) then "🔌 " + (.name | split("__")[1])
+      if .name == "Skill" then "SKILL " + (.input.skill // empty)
+      elif (.name == "Agent" or .name == "Task") then "AGENT " + (.input.subagent_type // "general-purpose")
+      elif (.name | startswith("mcp__")) then "MCP " + (.name | split("__")[1])
       else empty end | gsub("[\u0000-\u001f\u007f-\u009f]"; "")' 2>/dev/null \
       | awk '!seen[$0]++ { k = $1; sub(/^[^ ]+ /, ""); list[k] = list[k] (list[k] == "" ? "" : ", ") $0; if (!(k in order)) order[k] = ++n }
-        END { for (k in order) slot[order[k]] = k; for (i = 1; i <= n; i++) printf "%s%s %s", (i > 1 ? " · " : ""), slot[i], list[slot[i]] }')
+        END { for (k in order) slot[order[k]] = k; for (i = 1; i <= n; i++) printf "%s%s %s", (i > 1 ? " │ " : ""), slot[i], list[slot[i]] }')
     ( umask 077; mkdir -p "$cdir" && [ -O "$cdir" ] && [ ! -L "$cdir" ] && printf '%s\n%s\n' "$size" "$used" >"$cache.$$" && mv "$cache.$$" "$cache" ) 2>/dev/null
   fi
 fi
+rows+=("$(label PERKS) ${green}${used:-none used}${rst}")
 
-printf '%s\n' "$row1"
-printf '%s\n' "${used:-🧰 none used}"
 # Handoff command with a slug from the git branch (unless default), else the first words of the first prompt.
 if [ -n "$want_slug" ]; then
   slugify() { tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]\{1,\}/-/g; s/^-//; s/-$//' | cut -c1-40 | sed 's/-$//'; }
@@ -103,6 +128,7 @@ if [ -n "$want_slug" ]; then
       | select(length > 0 and (startswith("<") | not))' 2>/dev/null | head -1 \
       | awk '{ for (i = 1; i <= 4 && i <= NF; i++) printf "%s ", $i }' | slugify)
   fi
-  printf '%s\n' "📋 copy: /spell:handoff ${slug:-<slug>}"
+  rows+=("$(label ALERT) ${amber}copy: /spell:handoff ${slug:-<slug>}${rst}")
 fi
+printf '%s\n' "${rows[@]}"
 exit 0

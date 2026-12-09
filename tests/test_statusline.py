@@ -34,13 +34,14 @@ class Statusline(unittest.TestCase):
             output = self.run_script(json.dumps(value),
                                      CLAUDE_CONFIG_DIR=f'{folder}/runtime/claude/sample/full')
             rows = output.splitlines()
-            self.assertIn('👤 sample/full · 🤖 Sample model', rows[0])
+            self.assertEqual(rows[0], '▌OPERATOR sample/full')
+            self.assertIn('▌UNIT     Sample model │ RADS', rows[1])
             # No current_usage in the payload: tokens are estimated from the window and marked with "~".
-            self.assertIn('▓▓▓▓▓▓▓▓▓▓ ~160k/150k 🔴 handoff now', rows[0])
-            self.assertIn('5h 75% left', rows[0])
-            self.assertIn('week 60% left', rows[0])
-            self.assertEqual(rows[1], '📚 research · 🤝 Explore · 🔌 sample')
-            self.assertEqual(rows[2], '📋 copy: /spell:handoff <slug>')
+            self.assertIn('██████████ ~160k/150k ☢ HANDOFF NOW', rows[1])
+            self.assertIn('AP ███████░░░ 75% 5h', rows[2])
+            self.assertIn('HP ██████░░░░ 60% week', rows[2])
+            self.assertEqual(rows[3], '▌PERKS    SKILL research │ AGENT Explore │ MCP sample')
+            self.assertEqual(rows[4], '▌ALERT    copy: /spell:handoff <slug>')
 
     @unittest.skipUnless(shutil.which('jq'), 'jq required for populated status')
     def test_external_text_and_poisoned_cache_strip_terminal_controls(self):
@@ -56,7 +57,7 @@ class Statusline(unittest.TestCase):
             value = json.dumps({'model': {'display_name': 'model' + payload},
                                 'context_window': {'used_percentage': 10},
                                 'transcript_path': str(transcript)})
-            output = self.run_script(value, TMPDIR=folder)
+            output = self.run_script(value, TMPDIR=folder, CLAUDE_CONFIG_DIR='', HOME=folder)
             for label in ('model', 'skill', 'agent', 'task', 'server'):
                 self.assertIn(label + ']0;poison[31m32m', output)
             self.assertNotRegex(output.replace('\n', ''), r'[\x00-\x1f\x7f-\x9f]')
@@ -64,9 +65,29 @@ class Statusline(unittest.TestCase):
             caches = list(cache_dir.iterdir())
             self.assertEqual(len(caches), 1)
             caches[0].write_text(f'{transcript.stat().st_size}\npoisoned' + payload + '\n')
-            output = self.run_script(value, TMPDIR=folder)
+            output = self.run_script(value, TMPDIR=folder, CLAUDE_CONFIG_DIR='', HOME=folder)
             self.assertIn('poisoned]0;poison[31m32m', output)
             self.assertNotRegex(output.replace('\n', ''), r'[\x00-\x1f\x7f-\x9f]')
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq required for populated status')
+    def test_login_email_from_config_dir(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / 'runtime/claude/sample/full'
+            config.mkdir(parents=True)
+            (config / '.claude.json').write_text(json.dumps(
+                {'oauthAccount': {'emailAddress': 'user@example.com\x1b[31m'}}))
+            value = json.dumps({'model': {'display_name': 'Sample model'}})
+            output = self.run_script(value, CLAUDE_CONFIG_DIR=str(config), HOME=folder)
+            self.assertIn('▌OPERATOR sample/full │ user@example.com[31m', output)
+            self.assertNotIn('\x1b', output)
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq required for populated status')
+    def test_missing_login_omits_email(self):
+        with tempfile.TemporaryDirectory() as folder:
+            value = json.dumps({'model': {'display_name': 'Sample model'}})
+            output = self.run_script(value, CLAUDE_CONFIG_DIR='', HOME=folder)
+            self.assertNotIn('OPERATOR', output)
+            self.assertIn('▌UNIT     Sample model', output)
 
     def test_empty_input(self):
         self.assertEqual(self.run_script('', CLAUDE_CONFIG_DIR=''), '')
