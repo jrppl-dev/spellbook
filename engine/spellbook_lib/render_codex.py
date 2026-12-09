@@ -188,11 +188,16 @@ def _allowed_projects(cwd: Path | None) -> set[str]:
         return set()
     cwd = cwd.resolve()
     allowed = {str(cwd)}
-    git = subprocess.Popen(['git', '-C', str(cwd), 'rev-parse', '--show-toplevel'],
+    git = subprocess.Popen(['git', '-C', str(cwd), 'rev-parse', '--path-format=absolute',
+                            '--show-toplevel', '--git-common-dir'],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     output, _ = git.communicate()
     if git.returncode == 0:
-        allowed.add(str(Path(output.strip()).resolve()))
+        toplevel, common = (Path(line).resolve() for line in output.splitlines())
+        allowed.add(str(toplevel))
+        if common.name == '.git':
+            # Codex saves a linked worktree's trust under its main repository root.
+            allowed.add(str(common.parent))
     return allowed
 
 
