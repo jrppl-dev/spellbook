@@ -217,6 +217,29 @@ class SecurityGuards(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn('owner-only', result.stderr)
 
+    def test_read_only_trust_state_reads_pass(self):
+        for command in ('printenv CODEX_HOME',
+                        'find ~/.spellbook/runtime/codex/personal/full/.tmp/plugins -maxdepth 4 -type d '
+                        "-iname '*unity*' -print",
+                        'find /harness/runtime/codex/full -mindepth 1 -type f -name config.toml'):
+            with self.subTest(command=command):
+                result = invoke(ROOT / 'catalog/hooks/guards/git-hooks-guard.py',
+                                {'tool_name': 'Bash', 'tool_input': {'command': command}})
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_trust_state_writes_name_the_state_not_spellbook_trust(self):
+        for command in ('find /harness/runtime/codex/full -maxdepth 1 -delete',
+                        r'find /harness/runtime/codex/full -type f -exec rm {} \;',
+                        'find /harness/runtime/codex/full -fprint /tmp/list',
+                        'printenv CODEX_HOME > /harness/runtime/codex/full/config.toml',
+                        'touch /harness/runtime/codex/full/config.toml'):
+            with self.subTest(command=command):
+                result = invoke(ROOT / 'catalog/hooks/guards/git-hooks-guard.py',
+                                {'tool_name': 'Bash', 'tool_input': {'command': command}})
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn('spellbook trust or runtime state is owner-only', result.stderr)
+                self.assertNotIn('run spellbook trust', result.stderr)
+
     def test_other_spellbook_commands_pass(self):
         for command in ('spellbook list', 'spellbook show full', 'spellbook claude --profile vanilla',
                         'python3 -I ./engine/spellbook sync --profile vanilla', 'spellbook add skill tdd',

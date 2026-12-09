@@ -723,7 +723,10 @@ def shell_text(source: str, start: int = 0, closing: str = '', depth: int = 0, h
             body_start = index + 2
             prefix = re.split(r'[;&|\n()]', source[start:index])[-1]
             # Only a substitution following a command word is an argument.
-            prefix_words = shlex.split(prefix + ('"' if quote == '"' else ''))
+            try:
+                prefix_words = shlex.split(prefix + ('"' if quote == '"' else ''))
+            except ValueError:   # the separator split ignores quotes; non-argument is the stricter reading
+                prefix_words = []
             argument = (source.startswith('$(', index) and bool(prefix_words)
                         and prefix_words[0] in {'git', 'gh', 'glab', 'orca', 'echo', 'printf'})
             _, _, end = shell_text(source, body_start, ')', depth + 1, argument)
@@ -1348,6 +1351,7 @@ def command_segments(command: str, depth: int = 0, heredoc_argument: bool = Fals
 
 TRUST_TERMS = ('trusted-folders', 'folder-profiles', 'codex_home', 'runtime/codex/',
                'set_trusted', 'use_profile', 'save_draft', 'draft.save')
+RUNTIME_TRUST_TERMS = {'codex_home', 'runtime/codex/'}   # Rendered runtime state, not the trust store.
 SCANNER_TERMS = ('local/scripts/git-hooks', 'pre-push-scan')
 ORCA_CLI = {'orca', '$ORCA_CLI_COMMAND', '${ORCA_CLI_COMMAND:-orca}'}
 
@@ -1445,7 +1449,9 @@ def write_target_reason(raw: str, cwd: Path, ancestors: bool = False):
 
 
 READ_ONLY = {'cat', 'less', 'head', 'tail', 'grep', 'rg', 'wc', 'ls', 'stat', 'file', 'diff',
-             'echo', 'printf', 'ps', 'pgrep', 'tr', 'cmp', 'jq'}
+             'echo', 'printf', 'ps', 'pgrep', 'tr', 'cmp', 'jq', 'printenv'}
+FIND_READ_ONLY = {'-print', '-print0', '-H', '-L', '-P', '-maxdepth', '-mindepth', '-type', '-empty',
+                  '-not', '-a', '-o', '-and', '-or'}
 
 
 def readonly_sed(words):
@@ -1507,7 +1513,7 @@ def readonly_command(words):
     if name == 'find':
         # Preserve the existing traversal-only use, without -exec/-delete/-fprint variants.
         return (not any(word in FIND_MUTATORS for word in find_expression_tokens(words))
-                and all(not word.startswith('-') or word in {'-print', '-print0', '-H', '-L', '-P'}
+                and all(not word.startswith('-') or word in FIND_READ_ONLY
                         for word in find_expression_tokens(words)))
     if name == 'git':
         index = git_invocation(words, Path.cwd())[0]
@@ -1535,12 +1541,34 @@ def readonly_command(words):
     return False
 
 
+REMOTE_REPOSITORY = re.compile(r'(?:[A-Za-z][A-Za-z0-9+.-]*://|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:)[^\s]+')
+CLONE_PATH_OPTIONS = {'--separate-git-dir', '--template', '--reference', '--reference-if-able'}
+HANDOFF_LAUNCHER = Path('catalog/plugins/spells/plugins/spell/skills/handoff/scripts/continue.sh')
+
+
+def runs_handoff_launcher(words):
+    """`bash <absolute path to an installed handoff continue.sh> ...`: bash only reads that script."""
+    if len(words) < 2 or words[0] != 'bash':
+        return False
+    raw = re.sub(r'\$\{HOME\}|\$HOME(?![A-Za-z_0-9])', lambda _: str(Path.home()), words[1])
+    if any(char in raw for char in ('$', '`', '*', '?', '[', '{')):
+        return False
+    script = Path(raw).expanduser()
+    if not script.is_absolute():
+        return False
+    folded = write_protection().folded
+    return any(folded(script.resolve()) == folded((root / HANDOFF_LAUNCHER).resolve())
+               for root in (Path(__file__).resolve().parents[3], Path.home() / '.spellbook'))
+
+
 def command_path_operands(words):
     """Conservatively treat arguments, option values and attached short values as paths."""
     if not words or readonly_command(words):
         return []
     name = Path(words[0]).name.casefold()
     args = words[1:]
+    if runs_handoff_launcher(words):
+        args = words[2:]   # The launcher's own arguments keep the generic check below.
     if name == 'find':
         return find_path_operands(words)
     if name == 'rsync':
@@ -1581,6 +1609,11 @@ def command_path_operands(words):
         if index < len(words) and (words[index] in {'checkout', 'restore', 'checkout-index'}
                                   or (words[index] == 'reset' and '--hard' in words[index + 1:])):
             return []   # Revision replacement is checked against the protected workflow separately.
+        if index < len(words) and words[index] == 'clone':
+            # The remote repository is read; a value of a path option stays checked.
+            args = [word for position, word in enumerate(args)
+                    if not (REMOTE_REPOSITORY.match(word)
+                            and (position == 0 or args[position - 1] not in CLONE_PATH_OPTIONS))]
         if index < len(words) and words[index] in {'commit', 'notes', 'tag'}:
             # Message, author and input-file option values are data, not write operands.
             kept, skip = [], False
@@ -1841,11 +1874,14 @@ def command_reason(command: str, words: list[str], literal_orca: bool, redirect:
         term in normalized(target).casefold() for target in redirect for term in SCANNER_TERMS)
     if scanner_protected:
         return "the private push scanner is owner-only; it runs automatically from the pre-push hook"
-    protected = (not literal_orca and not readonly_command(words)
-                 and any(term in text for term in TRUST_TERMS)) or any(
-        term in normalized(target).casefold() for target in redirect for term in TRUST_TERMS)
-    if owner_change or protected:
+    matched = ({term for term in TRUST_TERMS if term in text}
+               if not literal_orca and not readonly_command(words) else set()) | {
+        term for target in redirect for term in TRUST_TERMS if term in normalized(target).casefold()}
+    if owner_change or matched - RUNTIME_TRUST_TERMS:
         return "trust changes are owner-only: run spellbook trust in your own terminal"
+    if matched:
+        return ("spellbook trust or runtime state is owner-only; read it with cat, grep, ls or a find "
+                "without actions, and leave changes to the owner")
     if ((NO_VERIFY.search(command) or NO_VERIFY.search(normalized(command)))
             and (not literal_orca or any(NO_VERIFY.match(arg) for arg in words[1:]))):
         return "--no-verify skips the git hooks"

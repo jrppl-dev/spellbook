@@ -428,7 +428,8 @@ def _plugins(resolved: Resolved) -> dict[str, str]:
 
 
 def render(resolved: Resolved, tool: str,
-           link_skills: Callable[[Mapping[str, Path], Path, str], None], *, force: bool = False, account: str = 'personal') -> Path:
+           link_skills: Callable[[Mapping[str, Path], Path, str], None], *, force: bool = False, account: str = 'personal',
+           launch_cwd: Path | None = None) -> Path:
     """Build a runtime; the injected skill linker owns tool-specific skill layouts.
 
     Plugin sources are staged as descriptors, without network access or installation.
@@ -436,7 +437,7 @@ def render(resolved: Resolved, tool: str,
     """
     if tool == 'codex':
         from .render_codex import render_codex
-        return render_codex(resolved, link_skills, account=account)
+        return render_codex(resolved, link_skills, account=account, launch_cwd=launch_cwd)
     if tool not in resolved.profile.tools:
         raise RenderError(f'{resolved.profile.name}: tool {tool!r} is not listed in tools')
     from .runtime import runtime_path, prepare_account
