@@ -4,6 +4,7 @@ import subprocess
 import sys
 
 from . import owner
+from .folder_trust import prepare as share_folder_trust
 from .resolve import Active, resolve_profile
 from .render import render
 from .render_plugins import ensure_plugins_installed, prepare_plugins
@@ -35,6 +36,7 @@ def launch_orca(root: Path, profile: str | None = None, *, account: str | None =
         if tool == 'codex':
             record_approvals(prepare_account(root, tool, selected_account, resolved.profile.name))
         runtime = render(resolved, tool, link_skills, account=selected_account)
+        share_folder_trust(root, tool, runtime)
         if tool == 'claude':
             ensure_plugins_installed(runtime, resolved=resolved, runner=runner)
         else:
