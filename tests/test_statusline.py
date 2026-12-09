@@ -37,11 +37,13 @@ class Statusline(unittest.TestCase):
                                      CLAUDE_CONFIG_DIR=f'{folder}/runtime/claude/sample/full')
             rows = output.splitlines()
             self.assertEqual(rows[0], '▌OPERATOR   sample/full')
-            self.assertIn('▌CONSTRUCT  Sample model ┃ SIGNAL', rows[1])
+            self.assertIn('▌CONSTRUCT  ' + 'Sample model'.ljust(27) + ' ┃ SIGNAL ', rows[1])
             # No current_usage in the payload: tokens are estimated from the window and marked with "~".
-            self.assertIn('█' * 20 + ' ~160k/150k !! FIND AN EXIT', rows[1])
-            self.assertIn('5H ' + '█' * 15 + '░' * 5 + ' 75%', rows[2])
-            self.assertIn('WEEK ' + '█' * 12 + '░' * 8 + ' 60%', rows[2])
+            self.assertIn('━' * 20 + ' ~160k/150k !! FIND AN EXIT', rows[1])
+            self.assertIn('▌UPLINK     5H ' + '━' * 20 + ' 75% ┃ WEEK   ' + '━' * 20 + ' 60%', rows[2])
+            # Right cells and their gauges start in the same column on every row.
+            self.assertEqual(rows[1].index('┃'), rows[2].index('┃'))
+            self.assertEqual(rows[1].index('━'), rows[2].index('━', rows[2].index('┃')))
             self.assertEqual(rows[3], '▌PROGRAMS   SKILL research ┃ AGENT Explore ┃ MCP sample')
             self.assertEqual(rows[4], '▌EXIT       copy: /spell:handoff <slug>')
 

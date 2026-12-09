@@ -17,11 +17,19 @@ amber=$'\033[38;5;214m'; red=$'\033[38;5;196m'
 # color by used%: green <70, amber <90, red otherwise
 col() { local p=${1%.*}; if [ "$p" -ge 90 ]; then printf '%s' "$red"; elif [ "$p" -ge 70 ]; then printf '%s' "$amber"; else printf '%s' "$green"; fi; }
 GAUGE=20
-# gauge <filled 0-GAUGE>
-gauge() { local i out=""; for i in $(seq 1 "$GAUGE"); do [ "$i" -le "$1" ] && out+="█" || out+="░"; done; printf '%s' "$out"; }
+# gauge <filled 0-GAUGE> <color>: one continuous line, the empty part in dark green
+gauge() {
+  local i on="" off=""
+  for (( i = 1; i <= GAUGE; i++ )); do [ "$i" -le "$1" ] && on+="━" || off+="━"; done
+  printf '%s%s%s%s%s' "$2" "$on" "$dark" "$off" "$rst"
+}
 # label <NAME>: block marker and padded upper-case label
 label() { printf '%s▌%s%-10s%s' "$green" "$dim" "$1" "$rst"; }
 sep="${dark} ┃ ${rst}"
+# visible <text>: terminal cells, color codes excluded
+visible() { printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 wc -m | tr -d ' '; }
+# pad <text> <cells>: right-pad with spaces to the given visible width
+pad() { local n; n=$(( $2 - $(visible "$1") )); printf '%s%*s' "$1" $(( n > 0 ? n : 0 )) ''; }
 want_slug=""
 
 rain_glyphs=(0 1 0 1 ｱ ｲ ｳ ｴ ｵ ｶ ｷ ｸ ｹ ｺ ｻ ｼ ｽ ｾ ｿ ﾀ ﾁ ﾂ ﾃ ﾄ ﾅ ﾆ ﾇ ﾈ ﾉ ﾊ ﾋ ﾌ ﾍ ﾎ ﾏ ﾐ ﾑ ﾒ ﾓ ﾔ ﾕ ﾖ ﾗ ﾘ ﾙ ﾚ ﾛ ﾜ ﾝ 7 Z :)
@@ -29,18 +37,17 @@ rain_glyphs=(0 1 0 1 ｱ ｲ ｳ ｴ ｵ ｶ ｷ ｸ ｹ ｺ ｻ ｼ ｽ ｾ ｿ
 rain() {
   local i out="" r
   for (( i = 0; i < $1; i++ )); do
-    r=$((RANDOM % 20))
-    if [ "$r" -eq 0 ]; then out+="$glow"; elif [ "$r" -lt 5 ]; then out+="$dim"; else out+="$dark"; fi
+    r=$((RANDOM % 40))
+    if [ "$r" -eq 0 ]; then out+="$green"; elif [ "$r" -lt 5 ]; then out+="$dim"; else out+="$dark"; fi
     out+="${rain_glyphs[RANDOM % ${#rain_glyphs[@]}]}"
   done
   printf '%s%s' "$out" "$rst"
 }
-# emit <row>: print the row, padded with rain to the fill width
+# emit <row>: print the row, then rain to the fill width after a two-cell gap
 emit() {
-  local shown pad
-  shown=$(printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 wc -m | tr -d ' ')
-  pad=$(( fill - shown - 1 ))
-  if [ "$fill" -gt 0 ] && [ "$pad" -gt 0 ]; then printf '%s %s\n' "$1" "$(rain "$pad")"; else printf '%s\n' "$1"; fi
+  local cells
+  cells=$(( fill - $(visible "$1") - 2 ))
+  if [ "$fill" -gt 0 ] && [ "$cells" -gt 0 ]; then printf '%s  %s\n' "$1" "$(rain "$cells")"; else printf '%s\n' "$1"; fi
 }
 
 # Runtime layout: <root>/runtime/claude/<account>/<harness>.
@@ -74,10 +81,11 @@ case "$width" in ''|0|*[!0-9]*) width=0 ;; esac
 # Claude Code indents the status line; keep a margin so a full row is never cut with an ellipsis.
 fill=$(( width > 4 ? width - 4 : 0 ))
 
-rows=()
-who="${green}${operator}${rst}"
-[ -n "$email" ] && who+="${operator:+$sep}${glow}${email}${rst}"
-[ -n "$operator$email" ] && rows+=("$(label OPERATOR) $who")
+# Each row has a label, a left cell and an optional right cell; right cells start in one aligned column.
+labels=(); lefts=(); rights=()
+add_row() { labels+=("$1"); lefts+=("$2"); rights+=("$3"); }
+if [ -n "$operator" ]; then add_row OPERATOR "${green}${operator}${rst}" "${email:+${glow}${email}${rst}}"
+elif [ -n "$email" ]; then add_row OPERATOR "${glow}${email}${rst}" ""; fi
 
 # Handoff gauge. Every call re-sends the whole context, so cost per turn grows with the tokens sent, whatever the
 # window size; sessions past ~150k are where the quota drains. Thresholds are therefore absolute tokens.
@@ -98,27 +106,26 @@ if [ -n "$tok" ]; then
     c=$red; note=" !! FIND AN EXIT"; want_slug=1
   elif [ "$tok" -ge "$HANDOFF_WARN" ]; then c=$amber; note=" ! PLAN HANDOFF"; want_slug=1
   else c=$green; note=""; fi
-  signal="${dim}SIGNAL${rst} ${c}$(gauge "$filled") ${est}$((tok / 1000))k/$((HANDOFF_AT / 1000))k${note}${rst}"
+  signal="${dim}SIGNAL${rst} $(gauge "$filled" "$c") ${c}${est}$((tok / 1000))k/$((HANDOFF_AT / 1000))k${note}${rst}"
 elif [ -n "$ctx" ]; then
-  signal="${dim}SIGNAL${rst} $(col "$ctx")$(gauge $(( ${ctx%.*} * GAUGE / 100 ))) ${ctx%.*}% ctx${rst}"
+  c=$(col "$ctx")
+  signal="${dim}SIGNAL${rst} $(gauge $(( ${ctx%.*} * GAUGE / 100 )) "$c") ${c}${ctx%.*}% ctx${rst}"
 fi
-construct=""
-[ -n "$model" ] && construct="${glow}${model}${rst}"
-[ -n "$signal" ] && construct+="${construct:+$sep}$signal"
-[ -n "$construct" ] && rows+=("$(label CONSTRUCT) $construct")
+[ -n "$model$signal" ] && add_row CONSTRUCT "${model:+${glow}${model}${rst}}" "$signal"
 
 # Quota left: the 5h and weekly limits drain as they are used.
-uplink=""
+five=""; week=""
 if [ -n "$p5" ]; then
-  left=$((100 - ${p5%.*}))
-  uplink="${dim}5H${rst} $(col "$p5")$(gauge $((left * GAUGE / 100))) ${left}%${rst}"
-  [ -n "$r5" ] && uplink+=" ${dim}reset${rst} ${green}$(fmt_epoch "$r5")${rst}"
+  left=$((100 - ${p5%.*})); c=$(col "$p5")
+  five="${dim}5H${rst} $(gauge $((left * GAUGE / 100)) "$c") ${c}${left}%${rst}"
+  [ -n "$r5" ] && five+=" ${dim}reset${rst} ${green}$(fmt_epoch "$r5")${rst}"
 fi
 if [ -n "$p7" ]; then
-  left=$((100 - ${p7%.*}))
-  uplink+="${uplink:+$sep}${dim}WEEK${rst} $(col "$p7")$(gauge $((left * GAUGE / 100))) ${left}%${rst}"
+  left=$((100 - ${p7%.*})); c=$(col "$p7")
+  # Padded to the width of "SIGNAL" so both right-column gauges start in the same cell.
+  week="${dim}WEEK${rst}   $(gauge $((left * GAUGE / 100)) "$c") ${c}${left}%${rst}"
 fi
-[ -n "$uplink" ] && rows+=("$(label UPLINK) $uplink")
+[ -n "$five$week" ] && add_row UPLINK "$five" "$week"
 
 # Skills, subagents and MCP servers called in this session, from the transcript's tool_use blocks.
 used=""
@@ -143,7 +150,7 @@ if [ -n "$tp" ] && [ -f "$tp" ]; then
     ( umask 077; mkdir -p "$cdir" && [ -O "$cdir" ] && [ ! -L "$cdir" ] && printf '%s\n%s\n' "$size" "$used" >"$cache.$$" && mv "$cache.$$" "$cache" ) 2>/dev/null
   fi
 fi
-rows+=("$(label PROGRAMS) ${green}${used:-none loaded}${rst}")
+add_row PROGRAMS "${green}${used:-none loaded}${rst}" ""
 
 # Handoff command with a slug from the git branch (unless default), else the first words of the first prompt.
 if [ -n "$want_slug" ]; then
@@ -156,7 +163,20 @@ if [ -n "$want_slug" ]; then
       | select(length > 0 and (startswith("<") | not))' 2>/dev/null | head -1 \
       | awk '{ for (i = 1; i <= 4 && i <= NF; i++) printf "%s ", $i }' | slugify)
   fi
-  rows+=("$(label EXIT) ${amber}copy: /spell:handoff ${slug:-<slug>}${rst}")
+  add_row EXIT "${amber}copy: /spell:handoff ${slug:-<slug>}${rst}" ""
 fi
-for row in "${rows[@]}"; do emit "$row"; done
+
+# The right column starts after the widest left cell that has a right cell beside it.
+column=0
+for i in "${!labels[@]}"; do
+  [ -n "${rights[i]}" ] || continue
+  w=$(visible "${lefts[i]}"); [ "$w" -gt "$column" ] && column=$w
+done
+for i in "${!labels[@]}"; do
+  left=${lefts[i]} right=${rights[i]}
+  if [ -z "$right" ]; then cells=$left
+  elif [ -z "$left" ]; then cells=$right
+  else cells="$(pad "$left" "$column")$sep$right"; fi
+  emit "$(label "${labels[i]}") $cells"
+done
 exit 0
