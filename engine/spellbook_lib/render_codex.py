@@ -6,12 +6,12 @@ import json
 import hashlib
 import sys
 import re
-import subprocess
 import os
 import tempfile
 import tomllib
 from pathlib import Path
 
+from .folder_trust import launch_folders as _allowed_projects, permitted_folders, trusted_folders
 from .profile import NAME
 from .render import (MANIFEST, RenderError, _env_links, _fingerprint, _hooks, _json, _merge,
                      _partition_hooks, _plugins, _runtime_paths, _settings, _write)
@@ -74,6 +74,9 @@ def render_codex(resolved, link_skills, *, account='personal', launch_cwd: Path 
         config = _merge(config, settings.get('codex', {}))
         tomllib.loads(_toml(config))
         prepare_account(resolved.active.root, 'codex', account, resolved.profile.name)
+        # Folder trust is shared only between runtimes of the global harness.
+        shared = runtime.resolve().is_relative_to((resolved.global_root / 'runtime').resolve())
+        shared_folders = permitted_folders(resolved.global_root) if shared else set()
         fd = os.open(runtime / '.spellbook.lock', os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -101,9 +104,17 @@ def render_codex(resolved, link_skills, *, account='personal', launch_cwd: Path 
                     config['projects'] = current_config['projects']
                 if isinstance(current_config.get('hooks'), dict) and 'state' in current_config['hooks']:
                     config['hooks'] = {'state': current_config['hooks']['state']}
-            elif current_config and launch_cwd is not None:
-                # A running session saves its approvals only when it exits; keep the ones it may save.
-                config.update(_running_session_approvals(config_path, previous, launch_cwd))
+            elif current_config:
+                # A session saves approvals while it runs, and Orca sessions never pass the launcher:
+                # keep those for launched or shared-trusted folders and for managed hooks.
+                config.update(_running_session_approvals(config_path, previous,
+                                                         _allowed_projects(launch_cwd) | shared_folders))
+            if shared:
+                projects = config.setdefault('projects', {})
+                for folder in sorted(trusted_folders(resolved.global_root) - set(projects)):
+                    projects[folder] = {'trust_level': 'trusted'}
+                if not projects:
+                    del config['projects']
             if foreign and not hooks_trusted:
                 print(f'spellbook: warning: {hooks_path} changed; dropping foreign hooks', file=sys.stderr)
                 foreign = {}
@@ -183,24 +194,6 @@ def _without_approvals(content: bytes) -> dict:
     return config
 
 
-def _allowed_projects(cwd: Path | None) -> set[str]:
-    if cwd is None:
-        return set()
-    cwd = cwd.resolve()
-    allowed = {str(cwd)}
-    git = subprocess.Popen(['git', '-C', str(cwd), 'rev-parse', '--path-format=absolute',
-                            '--show-toplevel', '--git-common-dir'],
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    output, _ = git.communicate()
-    if git.returncode == 0:
-        toplevel, common = (Path(line).resolve() for line in output.splitlines())
-        allowed.add(str(toplevel))
-        if common.name == '.git':
-            # Codex saves a linked worktree's trust under its main repository root.
-            allowed.add(str(common.parent))
-    return allowed
-
-
 def _permitted_approvals(before: dict, after: dict, allowed_projects: set[str], allowed_hooks: list[str]) -> dict:
     """The approvals of before, plus those changed in after that the allowlists permit."""
     old_hooks, new_hooks = before.get('hooks', {}), after.get('hooks', {})
@@ -214,7 +207,7 @@ def _permitted_approvals(before: dict, after: dict, allowed_projects: set[str], 
     return permitted
 
 
-def _running_session_approvals(config_path: Path, manifest: dict, launch_cwd: Path) -> dict:
+def _running_session_approvals(config_path: Path, manifest: dict, allowed_projects: set[str]) -> dict:
     """Approval tables to carry when config.toml differs from the rendered baseline only by permitted approvals."""
     baseline = manifest.get('config_baseline')
     if not isinstance(baseline, str):
@@ -224,7 +217,7 @@ def _running_session_approvals(config_path: Path, manifest: dict, launch_cwd: Pa
         if _without_approvals(baseline.encode()) != _without_approvals(current):
             return {}
         permitted = _permitted_approvals(tomllib.loads(baseline), tomllib.loads(current.decode()),
-                                         _allowed_projects(launch_cwd), manifest.get('managed_hook_keys', []))
+                                         allowed_projects, manifest.get('managed_hook_keys', []))
     except (OSError, ValueError):
         return {}
     approvals = {}
@@ -235,8 +228,9 @@ def _running_session_approvals(config_path: Path, manifest: dict, launch_cwd: Pa
     return approvals
 
 
-def record_approvals(runtime: Path, baseline=None, cwd: Path | None = None) -> None:
-    """Bless managed hook approvals; explicit cwd also permits cwd/git-root trust."""
+def record_approvals(runtime: Path, baseline=None, cwd: Path | None = None,
+                     extra_projects: set[str] = frozenset()) -> None:
+    """Bless managed hook approvals; cwd (its git roots) and extra_projects also permit folder trust."""
     try:
         if baseline is None:
             manifest_bytes = (runtime / MANIFEST).read_bytes()
@@ -244,7 +238,7 @@ def record_approvals(runtime: Path, baseline=None, cwd: Path | None = None) -> N
             if not isinstance(stored, str):
                 return
             baseline = (stored.encode(), manifest_bytes)
-        allowed_projects = _allowed_projects(cwd)
+        allowed_projects = _allowed_projects(cwd) | set(extra_projects)
         before, manifest_bytes = baseline
         fd = os.open(runtime / '.spellbook.lock', os.O_WRONLY | os.O_NOFOLLOW)
         with os.fdopen(fd, 'w') as lock:

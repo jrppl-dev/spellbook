@@ -91,12 +91,37 @@ def selected_home(tool: str, engine: Path) -> bool:
     return False
 
 
+SHARE_TRUST = ('import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; '
+               'from spellbook_lib.folder_trust import prepare; '
+               'prepare(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), Path.cwd())')
+
+
+def share_folder_trust(tool: str, engine: Path) -> None:
+    """Orca sessions start here, not in the launcher: share folder trust before the tool asks.
+
+    The renderer's Python runs it, since this shim may run on a Python without tomllib.
+    """
+    global_root = engine.resolve().parent
+    home = Path(os.environ['CLAUDE_CONFIG_DIR' if tool == 'claude' else 'CODEX_HOME']).resolve()
+    if not home.is_relative_to(global_root / 'runtime' / tool):
+        return  # Project harnesses and Orca-managed homes keep their own trust.
+    python = python_binary(engine)
+    if python is None:
+        return
+    try:
+        subprocess.run([python, '-I', '-c', SHARE_TRUST, str(engine.resolve()), str(global_root), tool, str(home)],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=20, check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f'spellbook: warning: folder trust not shared ({error})', file=sys.stderr)
+
+
 def main(tool: str, engine: Path) -> None:
     executable = real_binary(tool, engine)
     if executable is None:
         print(f'spellbook: {tool} is not on PATH: real binary not found (excluding engine/bin)', file=sys.stderr)
         sys.exit(127)
     if selected_home(tool, engine):
+        share_folder_trust(tool, engine)
         os.execv(executable, [executable, *sys.argv[1:]])
     python = python_binary(engine)
     if python is None:

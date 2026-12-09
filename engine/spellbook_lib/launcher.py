@@ -72,6 +72,8 @@ def launch(root: Path, tool: str, argv: list[str]) -> int:
     print(selection.summary(tool, active.scope), file=sys.stderr)
     prepare_plugins(resolved)
     runtime = render(resolved, tool, link_skills, account=account, launch_cwd=Path.cwd())
+    from .folder_trust import prepare as share_folder_trust
+    share_folder_trust(root, tool, runtime, Path.cwd())
     if tool == 'claude':
         ensure_plugins_installed(runtime, resolved=resolved)
     if tool == 'codex':
