@@ -71,7 +71,7 @@ def launch(root: Path, tool: str, argv: list[str]) -> int:
         resolved = resolve_profile(active, profile, root)
     print(selection.summary(tool, active.scope), file=sys.stderr)
     prepare_plugins(resolved)
-    runtime = render(resolved, tool, link_skills, account=account)
+    runtime = render(resolved, tool, link_skills, account=account, launch_cwd=Path.cwd())
     if tool == 'claude':
         ensure_plugins_installed(runtime, resolved=resolved)
     if tool == 'codex':

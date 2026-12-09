@@ -51,7 +51,7 @@ def _paths(runtime: Path, root: Path) -> None:
             raise RenderError(f'{runtime / name}: runtime symlink is not allowed')
 
 
-def render_codex(resolved, link_skills, *, account='personal') -> Path:
+def render_codex(resolved, link_skills, *, account='personal', launch_cwd: Path | None = None) -> Path:
     if 'codex' not in resolved.profile.tools:
         raise RenderError(f'{resolved.profile.name}: tool codex is not listed in tools')
     from .runtime import runtime_path, prepare_account
@@ -101,6 +101,9 @@ def render_codex(resolved, link_skills, *, account='personal') -> Path:
                     config['projects'] = current_config['projects']
                 if isinstance(current_config.get('hooks'), dict) and 'state' in current_config['hooks']:
                     config['hooks'] = {'state': current_config['hooks']['state']}
+            elif current_config and launch_cwd is not None:
+                # A running session saves its approvals only when it exits; keep the ones it may save.
+                config.update(_running_session_approvals(config_path, previous, launch_cwd))
             if foreign and not hooks_trusted:
                 print(f'spellbook: warning: {hooks_path} changed; dropping foreign hooks', file=sys.stderr)
                 foreign = {}
@@ -180,6 +183,53 @@ def _without_approvals(content: bytes) -> dict:
     return config
 
 
+def _allowed_projects(cwd: Path | None) -> set[str]:
+    if cwd is None:
+        return set()
+    cwd = cwd.resolve()
+    allowed = {str(cwd)}
+    git = subprocess.Popen(['git', '-C', str(cwd), 'rev-parse', '--show-toplevel'],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    output, _ = git.communicate()
+    if git.returncode == 0:
+        allowed.add(str(Path(output.strip()).resolve()))
+    return allowed
+
+
+def _permitted_approvals(before: dict, after: dict, allowed_projects: set[str], allowed_hooks: list[str]) -> dict:
+    """The approvals of before, plus those changed in after that the allowlists permit."""
+    old_hooks, new_hooks = before.get('hooks', {}), after.get('hooks', {})
+    permitted = {}
+    for name, old, new, allowed in (('projects', before.get('projects', {}), after.get('projects', {}), allowed_projects),
+                                    ('state', old_hooks.get('state', {}), new_hooks.get('state', {}), set(allowed_hooks))):
+        kept = dict(old)
+        kept.update({key: value for key, value in new.items() if value != old.get(key) and key in allowed})
+        if kept:
+            permitted[name] = kept
+    return permitted
+
+
+def _running_session_approvals(config_path: Path, manifest: dict, launch_cwd: Path) -> dict:
+    """Approval tables to carry when config.toml differs from the rendered baseline only by permitted approvals."""
+    baseline = manifest.get('config_baseline')
+    if not isinstance(baseline, str):
+        return {}
+    try:
+        current = config_path.read_bytes()
+        if _without_approvals(baseline.encode()) != _without_approvals(current):
+            return {}
+        permitted = _permitted_approvals(tomllib.loads(baseline), tomllib.loads(current.decode()),
+                                         _allowed_projects(launch_cwd), manifest.get('managed_hook_keys', []))
+    except (OSError, ValueError):
+        return {}
+    approvals = {}
+    if 'projects' in permitted:
+        approvals['projects'] = permitted['projects']
+    if 'state' in permitted:
+        approvals['hooks'] = {'state': permitted['state']}
+    return approvals
+
+
 def record_approvals(runtime: Path, baseline=None, cwd: Path | None = None) -> None:
     """Bless managed hook approvals; explicit cwd also permits cwd/git-root trust."""
     try:
@@ -189,15 +239,7 @@ def record_approvals(runtime: Path, baseline=None, cwd: Path | None = None) -> N
             if not isinstance(stored, str):
                 return
             baseline = (stored.encode(), manifest_bytes)
-        allowed_projects = set()
-        if cwd is not None:
-            cwd = cwd.resolve()
-            allowed_projects.add(str(cwd))
-            git = subprocess.Popen(['git', '-C', str(cwd), 'rev-parse', '--show-toplevel'],
-                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            output, _ = git.communicate()
-            if git.returncode == 0:
-                allowed_projects.add(str(Path(output.strip()).resolve()))
+        allowed_projects = _allowed_projects(cwd)
         before, manifest_bytes = baseline
         fd = os.open(runtime / '.spellbook.lock', os.O_WRONLY | os.O_NOFOLLOW)
         with os.fdopen(fd, 'w') as lock:

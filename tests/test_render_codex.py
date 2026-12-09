@@ -209,6 +209,37 @@ class CodexRender(unittest.TestCase):
         render(self.resolved(), 'codex', link_skills)
         self.assertEqual(tomllib.loads(path.read_text())['projects'][str(self.root)]['trust_level'], 'trusted')
 
+    def test_concurrent_launch_keeps_running_session_approvals(self):
+        from spellbook_lib.render_codex import approval_baseline, record_approvals
+        self.prepare()
+        runtime = render(self.resolved(), 'codex', link_skills)
+        hook_key = json.loads((runtime / '.spellbook-render.json').read_text())['managed_hook_keys'][0]
+        baseline = approval_baseline(runtime)
+        path = runtime / 'config.toml'
+        path.write_text(path.read_text() + f'\n[projects.{json.dumps(str(Path.cwd()))}]\ntrust_level="trusted"\n'
+                        f'[hooks.state.{json.dumps(hook_key)}]\ntrusted_hash="sha256:x"\n')
+        render(self.resolved(), 'codex', link_skills, launch_cwd=Path.cwd())
+        record_approvals(runtime, baseline, Path.cwd())
+        render(self.resolved(), 'codex', link_skills)
+        config = tomllib.loads(path.read_text())
+        self.assertEqual(config['projects'][str(Path.cwd())]['trust_level'], 'trusted')
+        self.assertEqual(config['hooks']['state'][hook_key]['trusted_hash'], 'sha256:x')
+
+    def test_concurrent_launch_drops_unrelated_or_tampered_approvals(self):
+        self.prepare()
+        runtime = render(self.resolved(), 'codex', link_skills)
+        path = runtime / 'config.toml'
+        for addition in ('\n[projects."/elsewhere"]\ntrust_level="trusted"\n',
+                         '\n[hooks.state]\nunmanaged="trusted"\n',
+                         f'\nmodel="unexpected"\n[projects.{json.dumps(str(Path.cwd()))}]\ntrust_level="trusted"\n'):
+            with self.subTest(addition=addition):
+                path.write_text(path.read_text() + addition)
+                render(self.resolved(), 'codex', link_skills, launch_cwd=Path.cwd())
+                config = tomllib.loads(path.read_text())
+                self.assertNotIn('projects', config)
+                self.assertNotIn('hooks', config)
+                self.assertNotIn('model', config)
+
     def test_stored_baseline_survives_repeated_approval_capture(self):
         from spellbook_lib.render_codex import record_approvals
         self.prepare()
