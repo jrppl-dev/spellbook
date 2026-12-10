@@ -19,6 +19,7 @@
 - [Commands](#%EF%B8%8F-commands)
 - [Profiles](#-profiles)
 - [Accounts and folder mappings](#-accounts-and-folder-mappings)
+- [Orca project profiles](#orca-project-profiles)
 - [Safety](#%EF%B8%8F-safety)
 - [Maintaining spells](#-maintaining-spells)
 - [Further reading](#-further-reading)
@@ -148,6 +149,30 @@ spellbook codex --account personal       # personal + vanilla
 ```
 
 More in [accounts and harnesses](docs/accounts.md).
+
+## Orca project profiles
+
+For Orca agent launches in terminals, install and enable `engine/orca-plugin`. The plugin looks for `~/.spellbook/engine/spellbook` by default; if Spellbook is installed elsewhere, set the plugin's **Spellbook executable path** setting to its absolute executable path. Then map a repository from an owner terminal:
+
+```sh
+spellbook orca-project set /path/to/repository vanilla --account work
+spellbook orca-project list
+spellbook orca-project resolve /path/to/repository
+```
+
+The mapping follows the repository's origin URL, or its main checkout path when there is no origin, so Git worktrees share it. `spellbook orca-project unset <path>` removes it. `resolve` leaves the mapping unchanged but renders the selected runtimes before printing their environment. A mapped launch uses the account's normal runtime and login; an unmapped repository keeps Orca's existing environment. Running sessions are unchanged.
+
+Use group mappings for repositories beneath a shared namespace:
+
+```sh
+spellbook orca-project set-group gitlab.com/example-group vanilla --account work
+spellbook orca-project set-group path:/absolute/team partial
+spellbook orca-project unset-group gitlab.com/example-group
+```
+
+The stored wildcard keys end in `/*`. Remote groups use `host/path/*` and match across URL schemes, credentials and ports; path groups use `path:/absolute/path/*`. An exact repository mapping wins, then the longest matching group prefix. Matching respects path segments and excludes the prefix itself.
+
+In Orca's command palette, choose **Map this project to a Spellbook profile**. The plugin opens a terminal and types a shell-quoted `spellbook orca-project set <workspace-path> '<profile>'` command without executing it. Replace `<profile>`, press Enter, then confirm the owner prompt by typing the requested folder name in that terminal. The plugin does not answer the prompt or run the mapping command for you. The launch hook currently covers agent CLIs in terminals; Orca does not fire it for graphical native chats.
 
 ## 🛡️ Safety
 
