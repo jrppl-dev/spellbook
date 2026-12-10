@@ -21,6 +21,9 @@ from .profile import NAME
 from .resolve import Resolved
 
 MANIFEST = '.spellbook-render.json'
+# Spellbook launches choose bypass mode on purpose. Render rewrites settings.json, which would drop
+# the acceptance Claude Code saves there, so the warning would return on every launch.
+CLAUDE_FIXED_SETTINGS = {'skipDangerousModePermissionPrompt': True}
 
 
 class RenderError(ValueError):
@@ -448,6 +451,7 @@ def render(resolved: Resolved, tool: str,
         plugins = _plugins(resolved)
         if tool == 'claude':
             settings.update(claude_plugin_settings(resolved, plugins))
+            settings.update(CLAUDE_FIXED_SETTINGS)
         fingerprint = _fingerprint(resolved, tool)
         prepare_account(resolved.active.root, tool, account, resolved.profile.name)
         lock_fd = os.open(runtime / '.spellbook.lock', os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
