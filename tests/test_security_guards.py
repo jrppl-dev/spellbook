@@ -244,9 +244,10 @@ class SecurityGuards(unittest.TestCase):
         for command in ('spellbook list', 'spellbook show full', 'spellbook claude --profile vanilla',
                         'python3 -I ./engine/spellbook sync --profile vanilla', 'spellbook add skill tdd',
                         'spellbook trusted', 'another-spellbook trust .'):
-            with self.subTest(command=command):
+            # Outside the harness tree: from its root, `.` and ./engine are protected write operands.
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as directory:
                 result = invoke(ROOT / 'catalog/hooks/guards/git-hooks-guard.py',
-                                {'tool_name': 'Bash', 'tool_input': {'command': command}})
+                                {'tool_name': 'Bash', 'cwd': directory, 'tool_input': {'command': command}})
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_startup_fault_blocks_both_python_guards(self):

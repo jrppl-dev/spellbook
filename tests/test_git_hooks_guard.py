@@ -176,6 +176,26 @@ class GitHooksGuard(unittest.TestCase):
                 result = run(self.tree, command + ' .git/config')
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_dynamic_operands_of_unknown_readers_are_allowed(self):
+        allowed = [
+            'pdfinfo "$f"',
+            "for f in book/kdp/*.pdf; do stat -f '%N | %z bytes' \"$f\"; done",
+            'for f in book/kdp/*.pdf; do echo "--- $f"; pdfinfo "$f" | rg "^Title"; done',
+            'magick identify ${IMAGE}',
+        ]
+        for command in allowed:
+            with self.subTest(command=command):
+                result = run(self.tree, command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        blocked = [
+            'rm "$f"', 'chmod -x $HOOK', 'mv *.sh "$DEST"', 'cp a "$DEST"', 'tee "$f"',
+            "sed -i 's/a/b/' \"$f\"", 'curl -o "$f" https://example.com', 'echo x > "$f"',
+            'pdfinfo "$f" > .git/config', 'unknown-tool .git/config',
+        ]
+        for command in blocked:
+            with self.subTest(command=command):
+                self.assertEqual(run(self.tree, command).returncode, 2)
+
     def test_security_review_directory_changes(self):
         repo = self.tree / 'directory-project'
         subprocess.run(['git', 'init', '-q', str(repo)], check=True)

@@ -19,8 +19,10 @@
 - [Commands](#%EF%B8%8F-commands)
 - [Profiles](#-profiles)
 - [Accounts and folder mappings](#-accounts-and-folder-mappings)
+- [Orca project profiles](#orca-project-profiles)
 - [Safety](#%EF%B8%8F-safety)
 - [Maintaining spells](#-maintaining-spells)
+- [Roadmap](#%EF%B8%8F-roadmap)
 - [Further reading](#-further-reading)
 
 ## 🚀 Quick start
@@ -147,7 +149,41 @@ spellbook claude                         # work + vanilla
 spellbook codex --account personal       # personal + vanilla
 ```
 
+### Example: a game-development session
+
+A launch with the `personal` account and the `game-de` profile. The status line's `OPERATOR` row shows the account and harness the launch picked (login email hidden):
+
+<p align="center"><img src="docs/img/game-de-session.jpg" alt="Claude Code session whose status line reads OPERATOR personal/game-de" width="720"></p>
+
+The same session's `/skills` list shows what that profile adds: the game plugins (game studio, Sculta, Unity, Unreal) and the profile's own skills (`caveman`, `game-development`, `grilling`, `research`, `tdd`):
+
+<p align="center"><img src="docs/img/game-de-skills.jpg" alt="Claude Code /skills list with game plugin skills and the profile's user skills boxed" width="720"></p>
+
 More in [accounts and harnesses](docs/accounts.md).
+
+## Orca project profiles
+
+For Orca agent launches in terminals, install and enable `engine/orca-plugin`. The plugin looks for `~/.spellbook/engine/spellbook` by default; if Spellbook is installed elsewhere, set the plugin's **Spellbook executable path** setting to its absolute executable path. Then map a repository from an owner terminal:
+
+```sh
+spellbook orca-project set /path/to/repository vanilla --account work
+spellbook orca-project list
+spellbook orca-project resolve /path/to/repository
+```
+
+The mapping follows the repository's origin URL, or its main checkout path when there is no origin, so Git worktrees share it. `spellbook orca-project unset <path>` removes it. `resolve` leaves the mapping unchanged but renders the selected runtimes before printing their environment. A mapped launch uses the account's normal runtime and login; an unmapped repository keeps Orca's existing environment. Running sessions are unchanged.
+
+Use group mappings for repositories beneath a shared namespace:
+
+```sh
+spellbook orca-project set-group github.com/example-org vanilla --account work
+spellbook orca-project set-group path:/absolute/team partial
+spellbook orca-project unset-group github.com/example-org
+```
+
+The stored wildcard keys end in `/*`. Remote groups use `host/path/*` and match across URL schemes, credentials and ports; path groups use `path:/absolute/path/*`. An exact repository mapping wins, then the longest matching group prefix. Matching respects path segments and excludes the prefix itself.
+
+In Orca's command palette, choose **Map this project to a Spellbook profile**. The plugin opens a terminal and types a shell-quoted `spellbook orca-project set <workspace-path> '<profile>'` command without executing it. Replace `<profile>`, press Enter, then confirm the owner prompt by typing the requested folder name in that terminal. The plugin does not answer the prompt or run the mapping command for you. The launch hook currently covers agent CLIs in terminals; Orca does not fire it for graphical native chats.
 
 ## 🛡️ Safety
 
@@ -168,6 +204,20 @@ ERROR findings block the push; WARNING findings print. Install both scanners on 
 - Commit and push inside `catalog/plugins/spells` first, then commit the updated submodule pointer in spellbook.
 - Install `engine/git-hooks/pre-push` in the spells repo too; spellbook's hook does not cover it.
 - `build/` and `state/spells.json` stay machine-only. `sync` rebuilds the Claude copy of the spells when it is stale.
+
+## 🗺️ Roadmap
+
+Work in progress and planned:
+
+- [ ] Add multiple statusline themes and templates
+
+### Statusline themes
+
+Planned themes beside the current `default` (`catalog/statusline/default`):
+
+| Theme | Look |
+|---|---|
+| Matrix | Green on black. Four labelled rows: `OPERATOR` (profile and account), `CONSTRUCT` (model), `UPLINK` (5-hour and weekly quota bars with reset time), `PROGRAMS` (loaded plugins). Free space fills with katakana "digital rain". |
 
 ## 📚 Further reading
 

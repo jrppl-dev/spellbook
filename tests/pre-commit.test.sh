@@ -47,7 +47,7 @@ printf "%s" "$report" | grep -q "leak.md" && ! printf "%s" "$report" | grep -q "
 rep() { printf "%s" "$1" | awk -v n="$2" '{ s = ""; for (i = 0; i < n; i++) s = s $0; printf "%s", s }'; }
 fmt=0
 for sample in "AIza$(rep a 35)" "npm_$(rep b 36)" "glpat-$(rep c 20)" "sk_live_$(rep d 16)" "eyJ$(rep a 12).eyJ$(rep b 12).$(rep c 12)" "Authorization: Bearer $(rep e 32)"; do
-  fmt=$((fmt + 1)); ! commit_file fmt.md "$sample"; check "secret format $fmt (Google, npm, GitLab, Stripe, JWT, Bearer) blocked" $?; discard_change
+  fmt=$((fmt + 1)); ! commit_file fmt.md "$sample"; check "secret format $fmt (Google, npm, access token, Stripe, JWT, Bearer) blocked" $?; discard_change
 done
 commit_file bearer.md "Authorization: Bearer <token>"; check "a short Bearer placeholder passes" $?
 # Binary content: in a UTF-8 locale awk used to abort on the first invalid byte sequence and the hook then passed the lines after it.
