@@ -1384,10 +1384,15 @@ def repository_control_paths(cwd: Path):
     return tuple(roots), paths.returncode == 0
 
 
+def unresolved_path(raw: str) -> bool:
+    expanded = re.sub(r'\$\{HOME\}|\$HOME(?![A-Za-z_0-9])', lambda _: str(Path.home()), raw)
+    return any(char in expanded for char in ('$', '`', '*', '?', '[', '{'))
+
+
 @lru_cache(maxsize=512)
 def write_target_reason(raw: str, cwd: Path, ancestors: bool = False):
     expanded = re.sub(r'\$\{HOME\}|\$HOME(?![A-Za-z_0-9])', lambda _: str(Path.home()), raw)
-    if any(char in expanded for char in ('$', '`', '*', '?', '[', '{')):
+    if unresolved_path(raw):
         return 'cannot resolve shell write destination'
     path = Path(expanded).expanduser()
     if not path.is_absolute():
@@ -1447,6 +1452,13 @@ def write_target_reason(raw: str, cwd: Path, ancestors: bool = False):
                     return 'protected repository Git write destination'
     return None
 
+
+# Commands that write to their operands: an unresolved operand fails closed. Any other command has only its literal
+# operands checked, so a read such as `pdfinfo "$f"` passes; a writer missing here is an accepted residual.
+WRITING_COMMANDS = {'rm', 'rmdir', 'mv', 'cp', 'ln', 'link', 'unlink', 'install', 'chmod', 'chown', 'chgrp', 'chflags',
+                    'touch', 'truncate', 'mkdir', 'mkfifo', 'tee', 'dd', 'rsync', 'ditto', 'tar', 'bsdtar', 'unzip',
+                    'zip', 'gzip', 'gunzip', 'cpio', 'patch', 'shred', 'xattr', 'setfacl', 'curl', 'wget', 'sed',
+                    'perl', 'awk', 'gawk', 'git', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'source', '.'}
 
 READ_ONLY = {'cat', 'less', 'head', 'tail', 'grep', 'rg', 'wc', 'ls', 'stat', 'file', 'diff',
              'echo', 'printf', 'ps', 'pgrep', 'tr', 'cmp', 'jq', 'printenv'}
@@ -1561,9 +1573,33 @@ def runs_handoff_launcher(words):
                for root in (Path(__file__).resolve().parents[3], Path.home() / '.spellbook'))
 
 
+# Orca's default plugin folder, the same location engine/spellbook_lib/path_shim.py uses for Orca homes.
+ORCA_PLUGINS = ('Library', 'Application Support', 'orca', 'plugins')
+ENSEMBLE_SUBCOMMANDS = {'status', 'role', 'delegate', 'brief', 'kickoff', 'tasks', 'broadcast', 'send', 'wait',
+                        'board', 'close', 'help'}
+
+
+def runs_agent_team(words):
+    """`<Orca ensemble plugin>/bin/agent-team <subcommand> ['<json>']`: the argument is JSON data, not a path.
+
+    Narrow on purpose: the resolved binary must be named agent-team, sit in a bin directory under the
+    Orca plugins folder of this user, and the first argument must be a known subcommand."""
+    if len(words) < 2 or Path(words[0]).name != 'agent-team' or words[1] not in ENSEMBLE_SUBCOMMANDS:
+        return False
+    raw = re.sub(r'\$\{HOME\}|\$HOME(?![A-Za-z_0-9])', lambda _: str(Path.home()), words[0])
+    if any(char in raw for char in ('$', '`', '*', '?', '[', '{')):
+        return False
+    binary = Path(raw).expanduser()
+    if not binary.is_absolute():
+        return False
+    resolved = binary.resolve()
+    plugins = Path.home().joinpath(*ORCA_PLUGINS).resolve()
+    return resolved.name == 'agent-team' and resolved.parent.name == 'bin' and plugins in resolved.parents
+
+
 def command_path_operands(words):
     """Conservatively treat arguments, option values and attached short values as paths."""
-    if not words or readonly_command(words):
+    if not words or readonly_command(words) or runs_agent_team(words):
         return []
     name = Path(words[0]).name.casefold()
     args = words[1:]
@@ -1663,6 +1699,8 @@ def command_path_operands(words):
         for arg in args:
             if not arg.startswith('-'):
                 result.extend(shlex.split(arg))
+    if name not in WRITING_COMMANDS:
+        result = [operand for operand in result if not unresolved_path(operand)]
     return result
 
 
@@ -1874,14 +1912,16 @@ def command_reason(command: str, words: list[str], literal_orca: bool, redirect:
         term in normalized(target).casefold() for target in redirect for term in SCANNER_TERMS)
     if scanner_protected:
         return "the private push scanner is owner-only; it runs automatically from the pre-push hook"
-    matched = ({term for term in TRUST_TERMS if term in text}
+    # Runtime state matches only where the command writes, so reads and copies out of it pass.
+    written = ' '.join(normalized(operand).casefold() for operand in command_path_operands(words))
+    matched = ({term for term in TRUST_TERMS if term in (written if term in RUNTIME_TRUST_TERMS else text)}
                if not literal_orca and not readonly_command(words) else set()) | {
         term for target in redirect for term in TRUST_TERMS if term in normalized(target).casefold()}
     if owner_change or matched - RUNTIME_TRUST_TERMS:
         return "trust changes are owner-only: run spellbook trust in your own terminal"
     if matched:
-        return ("spellbook trust or runtime state is owner-only; read it with cat, grep, ls or a find "
-                "without actions, and leave changes to the owner")
+        return ("spellbook trust or runtime state is owner-only; read or copy it out, "
+                "and leave changes to the owner")
     if ((NO_VERIFY.search(command) or NO_VERIFY.search(normalized(command)))
             and (not literal_orca or any(NO_VERIFY.match(arg) for arg in words[1:]))):
         return "--no-verify skips the git hooks"

@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "name": "spellbook",
+  "goal": "Maintain and extend spellbook, the Python CLI that builds per-tool, per-account, per-profile runtimes for Claude Code and Codex from one catalog of rules, skills, hooks and settings. Keep the launcher, renderers, folder trust and owner operations correct; keep guards and git hooks (pre-commit, pre-push secret scan) safe by default; keep catalog pieces and profiles consistent; keep tests/run green and docs in step with behaviour. Never weaken a guard, bypass hooks, embed install paths or commit personal data.",
+  "mode": "auto",
+  "lead": {
+    "agent": "claude",
+    "model": "sonnet"
+  },
+  "roles": [
+    {
+      "name": "engine",
+      "agent": "codex",
+      "model": "",
+      "folders": [
+        "engine/spellbook",
+        "engine/spellbook_lib",
+        "engine/bin",
+        "engine/init.zsh",
+        "engine/boot-hook",
+        "engine/vendors",
+        "engine/patches",
+        ".github/workflows"
+      ],
+      "instructions": "Own the spellbook CLI and its library: profile resolution, rendering for Claude and Codex, launcher and shims, accounts, folder mappings, folder trust, owner operations, vendored skills, patches and CI workflows. Keep changes small, Python 3.11+, repository-relative paths only. Add or update tests under tests/ for every behaviour change and run tests/run before reporting."
+    },
+    {
+      "name": "guards",
+      "agent": "claude",
+      "model": "sonnet",
+      "folders": [
+        "catalog/hooks",
+        "engine/git-hooks",
+        "engine/codex-guard-hook",
+        "docs/guards-threat-model.md",
+        "docs/static-scan.md"
+      ],
+      "instructions": "Own safety: tool-call guards, boot and handoff hooks, pre-commit and pre-push scans, secret patterns and the static scan. Treat every change as security-sensitive: never loosen a guard or pattern without naming the risk to the lead. Check changes against docs/guards-threat-model.md and run the guard and git-hook tests."
+    },
+    {
+      "name": "catalog",
+      "agent": "claude",
+      "model": "sonnet",
+      "folders": [
+        "catalog/rules",
+        "catalog/skills",
+        "catalog/settings",
+        "catalog/statusline",
+        "profiles"
+      ],
+      "instructions": "Own catalog pieces and shipped profiles: rule sets, skills, settings JSON and status line. Keep pieces free of personal data, employer systems and install paths; private pieces belong in local/, which you never edit. Do not touch the catalog/plugins/spells submodule. Verify with spellbook show and spellbook sync."
+    },
+    {
+      "name": "tests",
+      "agent": "gemini",
+      "model": "",
+      "folders": [
+        "tests"
+      ],
+      "instructions": "Own the test suite: Python tests and the pre-commit/pre-push shell tests. Write failing tests first for reported bugs, cover edge cases other roles add, and keep tests/run fast and hermetic (no network, no real home folder). Report failures with the exact output."
+    },
+    {
+      "name": "docs",
+      "agent": "claude",
+      "model": "haiku",
+      "folders": [
+        "README.md",
+        "docs",
+        "SECURITY.md"
+      ],
+      "instructions": "Keep README.md, docs/ and SECURITY.md in step with real behaviour. Check each claim against the code or a command run before writing it. Plain, short sentences; no personal paths, names or accounts. Leave docs/guards-threat-model.md and docs/static-scan.md to the guards role."
+    }
+  ],
+  "candidates": [
+    {
+      "name": "reviewer",
+      "agent": "claude",
+      "model": "opus",
+      "notes": "Good at / suited for: adversarial review of security-sensitive diffs (guards, trust, pre-push), tricky cross-module design.\nCost or speed: expensive and slower; use sparingly.\nDo not give it: routine edits, doc tweaks or bulk test writing."
+    },
+    {
+      "name": "builder",
+      "agent": "codex",
+      "model": "",
+      "notes": "Good at / suited for: focused Python implementation and refactors with tests, shell scripting.\nCost or speed: moderate cost, fast on scoped tasks.\nDo not give it: open-ended design or wording of user-facing docs."
+    },
+    {
+      "name": "scout",
+      "agent": "gemini",
+      "model": "",
+      "notes": "Good at / suited for: read-only exploration across many files, large-context summaries, checking upstream Claude Code / Codex docs.\nCost or speed: cheap, large context.\nDo not give it: guard or trust changes, anything that commits."
+    },
+    {
+      "name": "quick",
+      "agent": "claude",
+      "model": "haiku",
+      "notes": "Good at / suited for: small mechanical edits, renames, settings JSON tweaks, quick lookups.\nCost or speed: cheapest and fastest.\nDo not give it: security reasoning or multi-file behaviour changes."
+    }
+  ]
+}

@@ -19,5 +19,7 @@ restriction is the trust boundary. Project settings remain restricted to
 additive deny/ask permissions. The chrome-devtools catalog arguments disable
 usage statistics and Performance CrUX requests by default.
 The full recipe selects codex-preferences and codex-mcp; other recipes do not.
+The private game-development profile also selects game-dev-mcp, which adds the
+version-pinned Sculta server only to that profile's Codex runtime.
 Approval reviewer, project-doc budget, sandbox and machine integrations are
 intentionally outside this allowlist.
