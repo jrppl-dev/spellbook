@@ -31,7 +31,7 @@ BLOCKED = [
     "gh api graphql -f query='mutation { addPullRequestReview(input: {}) { clientMutationId } }'",
     "curl -X POST -d '{}' https://api.github.com/repos/o/r/issues/1/comments",
     'curl -s "https://api.github.com/repos/o/r/issues/1/comments?x=1&y=2" -d @f',
-    "curl --request POST https://api.bitbucket.org/2.0/repositories/w/r/pullrequests/4/comments --json x",
+    "curl --request POST https://api.example.com/2.0/repositories/w/r/pullrequests/4/comments --json x",
     "python3 -c \"import requests; requests.post('https://api.github.com/repos/o/r/pulls/1/comments', json={})\"",
     "echo x | curl -d @- https://api.github.com/repos/o/r/issues/1/comments",
     "wget --post-data=x https://api.github.com/repos/o/r/issues/1/comments",
@@ -46,7 +46,7 @@ BLOCKED = [
     "glab issue note 9 -m x",
     "glab api -X POST projects/1/merge_requests/4/notes -f body=x",
     "glab api projects/1/merge_requests/4/discussions -f body=x",
-    "curl -X POST https://gitlab.example.com/api/v4/projects/1/merge_requests/4/notes -d body=x",
+    "curl -X POST https://git.example.com/api/v4/projects/1/merge_requests/4/notes -d body=x",
 ]
 
 ALLOWED = [

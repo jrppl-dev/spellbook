@@ -22,6 +22,7 @@
 - [Orca project profiles](#orca-project-profiles)
 - [Safety](#%EF%B8%8F-safety)
 - [Maintaining spells](#-maintaining-spells)
+- [Roadmap](#%EF%B8%8F-roadmap)
 - [Further reading](#-further-reading)
 
 ## 🚀 Quick start
@@ -148,6 +149,16 @@ spellbook claude                         # work + vanilla
 spellbook codex --account personal       # personal + vanilla
 ```
 
+### Example: a game-development session
+
+A launch with the `personal` account and the `game-de` profile. The status line's `OPERATOR` row shows the account and harness the launch picked (login email hidden):
+
+<p align="center"><img src="docs/img/game-de-session.jpg" alt="Claude Code session whose status line reads OPERATOR personal/game-de" width="720"></p>
+
+The same session's `/skills` list shows what that profile adds: the game plugins (game studio, Sculta, Unity, Unreal) and the profile's own skills (`caveman`, `game-development`, `grilling`, `research`, `tdd`):
+
+<p align="center"><img src="docs/img/game-de-skills.jpg" alt="Claude Code /skills list with game plugin skills and the profile's user skills boxed" width="720"></p>
+
 More in [accounts and harnesses](docs/accounts.md).
 
 ## Orca project profiles
@@ -165,9 +176,9 @@ The mapping follows the repository's origin URL, or its main checkout path when 
 Use group mappings for repositories beneath a shared namespace:
 
 ```sh
-spellbook orca-project set-group gitlab.com/example-group vanilla --account work
+spellbook orca-project set-group github.com/example-org vanilla --account work
 spellbook orca-project set-group path:/absolute/team partial
-spellbook orca-project unset-group gitlab.com/example-group
+spellbook orca-project unset-group github.com/example-org
 ```
 
 The stored wildcard keys end in `/*`. Remote groups use `host/path/*` and match across URL schemes, credentials and ports; path groups use `path:/absolute/path/*`. An exact repository mapping wins, then the longest matching group prefix. Matching respects path segments and excludes the prefix itself.
@@ -193,6 +204,20 @@ ERROR findings block the push; WARNING findings print. Install both scanners on 
 - Commit and push inside `catalog/plugins/spells` first, then commit the updated submodule pointer in spellbook.
 - Install `engine/git-hooks/pre-push` in the spells repo too; spellbook's hook does not cover it.
 - `build/` and `state/spells.json` stay machine-only. `sync` rebuilds the Claude copy of the spells when it is stale.
+
+## 🗺️ Roadmap
+
+Work in progress and planned:
+
+- [ ] Add multiple statusline themes and templates
+
+### Statusline themes
+
+Planned themes beside the current `default` (`catalog/statusline/default`):
+
+| Theme | Look |
+|---|---|
+| Matrix | Green on black. Four labelled rows: `OPERATOR` (profile and account), `CONSTRUCT` (model), `UPLINK` (5-hour and weekly quota bars with reset time), `PROGRAMS` (loaded plugins). Free space fills with katakana "digital rain". |
 
 ## 📚 Further reading
 
