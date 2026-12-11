@@ -1912,14 +1912,16 @@ def command_reason(command: str, words: list[str], literal_orca: bool, redirect:
         term in normalized(target).casefold() for target in redirect for term in SCANNER_TERMS)
     if scanner_protected:
         return "the private push scanner is owner-only; it runs automatically from the pre-push hook"
-    matched = ({term for term in TRUST_TERMS if term in text}
+    # Runtime state matches only where the command writes, so reads and copies out of it pass.
+    written = ' '.join(normalized(operand).casefold() for operand in command_path_operands(words))
+    matched = ({term for term in TRUST_TERMS if term in (written if term in RUNTIME_TRUST_TERMS else text)}
                if not literal_orca and not readonly_command(words) else set()) | {
         term for target in redirect for term in TRUST_TERMS if term in normalized(target).casefold()}
     if owner_change or matched - RUNTIME_TRUST_TERMS:
         return "trust changes are owner-only: run spellbook trust in your own terminal"
     if matched:
-        return ("spellbook trust or runtime state is owner-only; read it with cat, grep, ls or a find "
-                "without actions, and leave changes to the owner")
+        return ("spellbook trust or runtime state is owner-only; read or copy it out, "
+                "and leave changes to the owner")
     if ((NO_VERIFY.search(command) or NO_VERIFY.search(normalized(command)))
             and (not literal_orca or any(NO_VERIFY.match(arg) for arg in words[1:]))):
         return "--no-verify skips the git hooks"

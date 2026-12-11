@@ -862,6 +862,9 @@ class GitHooksGuard(unittest.TestCase):
             "cat > /tmp/report.txt <<'EOF'\ntrusted-folders\nEOF",
             'sed -n 16,51p ~/.spellbook/runtime/codex/personal/full/config.toml | cut -c1-400',
             'git config --file ~/.spellbook/runtime/codex/personal/full/config.toml --get codex_home',
+            # Codex saves generated images in its runtime folder; a plain copy only reads the source.
+            'cp ~/.spellbook/runtime/codex/work/full/generated_images/t/exec-1.png /tmp/sheet-0.png',
+            'cp -p ~/.spellbook/runtime/codex/work/full/generated_images/t/exec-1.png /tmp/out/',
         ):
             with self.subTest(command=command):
                 result = run(self.tree, command)
@@ -874,6 +877,12 @@ class GitHooksGuard(unittest.TestCase):
             'cp /tmp/input trusted-folders', 'tee folder-profiles',
             'git config --file ~/.spellbook/runtime/codex/personal/full/config.toml codex_home /tmp',
             'spellbook trust /tmp',
+            'cp /tmp/input ~/.spellbook/runtime/codex/personal/full/config.toml',
+            'cp -s ~/.spellbook/runtime/codex/work/full/generated_images/t/exec-1.png /tmp/sheet-0.png',
+            'cp --link ~/.spellbook/runtime/codex/work/full/auth.json /tmp/auth.json',
+            'cp -t ~/.spellbook/runtime/codex/work/full /tmp/input',
+            'cp /tmp/config.toml ~/.spellbook/runtime/codex/personal/full/',
+            'python3 -c "import shutil; shutil.copy(\'/tmp/x\', \'~/.spellbook/runtime/codex/w/f/a\')"',
         ):
             with self.subTest(command=command):
                 self.assertEqual(run(self.tree, command).returncode, 2)
