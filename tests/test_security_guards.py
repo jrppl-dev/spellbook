@@ -199,8 +199,6 @@ class SecurityGuards(unittest.TestCase):
     def test_trust_storage_and_library_bypasses_block_after_normalization(self):
         commands = [
             'tee /owner/local/trusted-folders',
-            'tee $CODEX_HOME/config.toml',
-            'tee /harness/runtime/codex/full/config.toml',
             'bash -c "tee /owner/local/TRUSTED-FOLDERS"',
             'eval "tee folder-profiles"',
             'python3 -c "from spellbook_lib.trust import set_trusted"',
@@ -221,23 +219,26 @@ class SecurityGuards(unittest.TestCase):
         for command in ('printenv CODEX_HOME',
                         'find ~/.spellbook/runtime/codex/personal/full/.tmp/plugins -maxdepth 4 -type d '
                         "-iname '*unity*' -print",
-                        'find /harness/runtime/codex/full -mindepth 1 -type f -name config.toml'):
+                        'find /harness/runtime/codex/full -mindepth 1 -type f -name config.toml',
+                        'find /harness/runtime/codex/full -type f -mtime -1 -newer /tmp/mark'):
             with self.subTest(command=command):
                 result = invoke(ROOT / 'catalog/hooks/guards/git-hooks-guard.py',
                                 {'tool_name': 'Bash', 'tool_input': {'command': command}})
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_trust_state_writes_name_the_state_not_spellbook_trust(self):
-        for command in ('find /harness/runtime/codex/full -maxdepth 1 -delete',
-                        r'find /harness/runtime/codex/full -type f -exec rm {} \;',
-                        'find /harness/runtime/codex/full -fprint /tmp/list',
-                        'printenv CODEX_HOME > /harness/runtime/codex/full/config.toml',
-                        'touch /harness/runtime/codex/full/config.toml'):
+    def test_runtime_control_writes_block_as_write_destinations(self):
+        runtime = '~/.spellbook/runtime/codex/personal/full'
+        for command in (f'find {runtime} -maxdepth 1 -delete',
+                        rf'find {runtime} -type f -exec rm {{}} \;',
+                        f'printenv CODEX_HOME > {runtime}/config.toml',
+                        f'touch {runtime}/config.toml',
+                        f'tee {runtime}/hooks.json',
+                        'tee $CODEX_HOME/config.toml'):
             with self.subTest(command=command):
                 result = invoke(ROOT / 'catalog/hooks/guards/git-hooks-guard.py',
                                 {'tool_name': 'Bash', 'tool_input': {'command': command}})
                 self.assertEqual(result.returncode, 2, result.stderr)
-                self.assertIn('spellbook trust or runtime state is owner-only', result.stderr)
+                self.assertNotIn('spellbook trust', result.stderr)
                 self.assertNotIn('run spellbook trust', result.stderr)
 
     def test_other_spellbook_commands_pass(self):

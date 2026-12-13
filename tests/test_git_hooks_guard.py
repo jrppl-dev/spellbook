@@ -865,6 +865,12 @@ class GitHooksGuard(unittest.TestCase):
             # Codex saves generated images in its runtime folder; a plain copy only reads the source.
             'cp ~/.spellbook/runtime/codex/work/full/generated_images/t/exec-1.png /tmp/sheet-0.png',
             'cp -p ~/.spellbook/runtime/codex/work/full/generated_images/t/exec-1.png /tmp/out/',
+            'cp -s ~/.spellbook/runtime/codex/work/full/generated_images/t/exec-1.png /tmp/sheet-0.png',
+            'cp /tmp/input ~/.spellbook/runtime/codex/work/full/',
+            # Runtime state other than its control files is free to read with any command.
+            'shasum -a 256 /tmp/x.png ~/.spellbook/runtime/codex/work/full/generated_images/t/exec-1.png',
+            'find "$CODEX_HOME"/generated_images -type f -mtime -1 | tail -5',
+            'cd ~/.spellbook/runtime/codex/work/full; f=$(grep -rl x sessions | head -1); echo "$f"',
         ):
             with self.subTest(command=command):
                 result = run(self.tree, command)
@@ -878,11 +884,15 @@ class GitHooksGuard(unittest.TestCase):
             'git config --file ~/.spellbook/runtime/codex/personal/full/config.toml codex_home /tmp',
             'spellbook trust /tmp',
             'cp /tmp/input ~/.spellbook/runtime/codex/personal/full/config.toml',
-            'cp -s ~/.spellbook/runtime/codex/work/full/generated_images/t/exec-1.png /tmp/sheet-0.png',
             'cp --link ~/.spellbook/runtime/codex/work/full/auth.json /tmp/auth.json',
-            'cp -t ~/.spellbook/runtime/codex/work/full /tmp/input',
+            # Into a directory: the written path is <directory>/<source name>.
+            'cp -t ~/.spellbook/runtime/codex/work/full /tmp/config.toml',
             'cp /tmp/config.toml ~/.spellbook/runtime/codex/personal/full/',
-            'python3 -c "import shutil; shutil.copy(\'/tmp/x\', \'~/.spellbook/runtime/codex/w/f/a\')"',
+            'cp /tmp/hooks.json ~/.spellbook/runtime/codex/personal/full',
+            'mv /tmp/hooks.json ~/.spellbook/runtime/codex/personal/full',
+            'install /tmp/hooks.json ~/.spellbook/runtime/codex/personal/full/',
+            'ln /tmp/auth.json ~/.spellbook/runtime/codex/personal/full',
+            'CODEX_HOME=/tmp/home codex exec hi', 'export CODEX_HOME=/tmp/home',
         ):
             with self.subTest(command=command):
                 self.assertEqual(run(self.tree, command).returncode, 2)

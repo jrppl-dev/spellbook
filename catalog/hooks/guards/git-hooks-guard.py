@@ -1349,9 +1349,10 @@ def command_segments(command: str, depth: int = 0, heredoc_argument: bool = Fals
     return result
 
 
-TRUST_TERMS = ('trusted-folders', 'folder-profiles', 'codex_home', 'runtime/codex/',
-               'set_trusted', 'use_profile', 'save_draft', 'draft.save')
-RUNTIME_TRUST_TERMS = {'codex_home', 'runtime/codex/'}   # Rendered runtime state, not the trust store.
+# Runtime control files (hooks.json, config.toml, auth.json) are write destinations that write-guard protects.
+TRUST_TERMS = ('trusted-folders', 'folder-profiles', 'set_trusted', 'use_profile', 'save_draft', 'draft.save')
+# Pointing Codex at another home starts it without the rendered hooks.
+CODEX_HOME_ASSIGNMENT = re.compile(r'(?<![\w$])codex_home=')
 SCANNER_TERMS = ('local/scripts/git-hooks', 'pre-push-scan')
 ORCA_CLI = {'orca', '$ORCA_CLI_COMMAND', '${ORCA_CLI_COMMAND:-orca}'}
 
@@ -1462,8 +1463,6 @@ WRITING_COMMANDS = {'rm', 'rmdir', 'mv', 'cp', 'ln', 'link', 'unlink', 'install'
 
 READ_ONLY = {'cat', 'less', 'head', 'tail', 'grep', 'rg', 'wc', 'ls', 'stat', 'file', 'diff',
              'echo', 'printf', 'ps', 'pgrep', 'tr', 'cmp', 'jq', 'printenv'}
-FIND_READ_ONLY = {'-print', '-print0', '-H', '-L', '-P', '-maxdepth', '-mindepth', '-type', '-empty',
-                  '-not', '-a', '-o', '-and', '-or'}
 
 
 def readonly_sed(words):
@@ -1523,10 +1522,7 @@ def readonly_command(words):
     if name == 'sed':
         return readonly_sed(words)
     if name == 'find':
-        # Preserve the existing traversal-only use, without -exec/-delete/-fprint variants.
-        return (not any(word in FIND_MUTATORS for word in find_expression_tokens(words))
-                and all(not word.startswith('-') or word in FIND_READ_ONLY
-                        for word in find_expression_tokens(words)))
+        return not any(word in FIND_MUTATORS for word in find_expression_tokens(words))
     if name == 'git':
         index = git_invocation(words, Path.cwd())[0]
         if index == len(words):
@@ -1595,6 +1591,33 @@ def runs_agent_team(words):
     resolved = binary.resolve()
     plugins = Path.home().joinpath(*ORCA_PLUGINS).resolve()
     return resolved.name == 'agent-team' and resolved.parent.name == 'bin' and plugins in resolved.parents
+
+
+PLACING_COMMANDS = {'cp', 'mv', 'install', 'ln'}
+
+
+def target_directory(args):
+    for index, arg in enumerate(args):
+        if arg == '-t':
+            return args[index + 1] if index + 1 < len(args) else None
+        if arg.startswith('--') and arg != '--' and '--target-directory'.startswith(arg.split('=', 1)[0]):
+            if '=' in arg:
+                return arg.split('=', 1)[1]
+            return args[index + 1] if index + 1 < len(args) else None
+        if arg.startswith('-t') and len(arg) > 2:
+            return arg[2:]
+    return None
+
+
+def placed_paths(args):
+    """Copying, moving or linking into a directory writes <directory>/<source name> for each source."""
+    directory = target_directory(args)
+    plain = [arg for arg in args if not arg.startswith('-') and arg != directory]
+    if directory is None:
+        directory, plain = (plain[-1], plain[:-1]) if len(plain) > 1 else (None, [])
+    names = [Path(source.rstrip('/')).name for source in plain]
+    # A source name held in a variable is accepted variable indirection (guards threat model).
+    return [os.path.join(directory, name) for name in names if directory and name and not unresolved_path(name)]
 
 
 def command_path_operands(words):
@@ -1676,15 +1699,9 @@ def command_path_operands(words):
                                         for option in ('--link', '--symbolic-link'))) or
                                (arg.startswith('-') and not arg.startswith('--') and set(arg[1:]) & {'l', 's'})
                                for arg in args):
-        for index, arg in enumerate(args):
-            if arg == '-t':
-                return args[index + 1:index + 2]
-            if arg.startswith('--') and arg != '--' and '--target-directory'.startswith(arg.split('=', 1)[0]):
-                return [arg.split('=', 1)[1]] if '=' in arg else args[index + 1:index + 2]
-            if arg.startswith('-t') and len(arg) > 2:
-                return [arg[2:]]
-        return [arg for arg in args if not arg.startswith('-')][-1:]
-    result = []
+        directory = target_directory(args)
+        return ([directory] if directory else [arg for arg in args if not arg.startswith('-')][-1:]) + placed_paths(args)
+    result = [] if name not in PLACING_COMMANDS else placed_paths(args)
     for arg in args:
         if '=' in arg:
             result.append(arg.split('=', 1)[1])
@@ -1912,16 +1929,13 @@ def command_reason(command: str, words: list[str], literal_orca: bool, redirect:
         term in normalized(target).casefold() for target in redirect for term in SCANNER_TERMS)
     if scanner_protected:
         return "the private push scanner is owner-only; it runs automatically from the pre-push hook"
-    # Runtime state matches only where the command writes, so reads and copies out of it pass.
-    written = ' '.join(normalized(operand).casefold() for operand in command_path_operands(words))
-    matched = ({term for term in TRUST_TERMS if term in (written if term in RUNTIME_TRUST_TERMS else text)}
+    matched = ({term for term in TRUST_TERMS if term in text}
                if not literal_orca and not readonly_command(words) else set()) | {
         term for target in redirect for term in TRUST_TERMS if term in normalized(target).casefold()}
-    if owner_change or matched - RUNTIME_TRUST_TERMS:
+    if owner_change or matched:
         return "trust changes are owner-only: run spellbook trust in your own terminal"
-    if matched:
-        return ("spellbook trust or runtime state is owner-only; read or copy it out, "
-                "and leave changes to the owner")
+    if not literal_orca and CODEX_HOME_ASSIGNMENT.search(text):
+        return "redirecting CODEX_HOME is owner-only: it starts Codex without the rendered guards"
     if ((NO_VERIFY.search(command) or NO_VERIFY.search(normalized(command)))
             and (not literal_orca or any(NO_VERIFY.match(arg) for arg in words[1:]))):
         return "--no-verify skips the git hooks"
