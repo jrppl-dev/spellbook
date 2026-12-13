@@ -233,7 +233,7 @@ class Render(unittest.TestCase):
     def test_vanilla_guards_only_and_noop_keeps_login(self):
         runtime = render(self.resolved(), 'claude', link_skills)
         settings = json.loads((runtime / 'settings.json').read_text())
-        self.assertEqual(list(settings), ['hooks'])
+        self.assertEqual(list(settings), ['hooks', 'skipDangerousModePermissionPrompt'])
         self.assertEqual(list(settings['hooks']), ['PreToolUse'])
         self.assertIn(str(self.root / 'catalog/hooks/guards'), settings['hooks']['PreToolUse'][0]['hooks'][0]['command'])
         self.assertEqual(list((runtime / 'skills').iterdir()), [])
@@ -665,6 +665,16 @@ class Render(unittest.TestCase):
         before = path.stat().st_mtime_ns
         render(self.resolved(), 'claude', link_skills)
         self.assertEqual(path.stat().st_mtime_ns, before)
+
+    def test_bypass_warning_stays_skipped_for_every_claude_profile(self):
+        self.recipe.write_text('tools=["claude"]')
+        path = render(self.resolved(), 'claude', link_skills) / 'settings.json'
+        self.assertIs(json.loads(path.read_text())['skipDangerousModePermissionPrompt'], True)
+        settings = json.loads(path.read_text())
+        del settings['skipDangerousModePermissionPrompt']
+        path.write_text(json.dumps(settings))
+        render(self.resolved(), 'claude', link_skills)
+        self.assertIs(json.loads(path.read_text())['skipDangerousModePermissionPrompt'], True)
 
     def test_deleted_runtime_settings_are_rebuilt(self):
         runtime = render(self.resolved(), 'claude', link_skills)

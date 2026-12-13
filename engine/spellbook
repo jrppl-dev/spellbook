@@ -6,6 +6,8 @@ Profiles select isolated runtime folders for each tool.
 from __future__ import annotations
 
 import argparse
+import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -13,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from spellbook_lib.launcher import launch, runtime_dir, init_project, use, sync, confirm_owner_change
 from spellbook_lib.trust import set_trusted
 from spellbook_lib.orca import launch_orca
+from spellbook_lib import orca_projects
 from spellbook_lib import draft, vendor
 from spellbook_lib.boot import BOOT_BUDGET_CHARS, collect_rules, rule_section, validate_core_budget
 from spellbook_lib.resolve import resolve, resolve_profile, profile_path
@@ -54,6 +57,40 @@ def cmd_show(args) -> int:
     print(f"  tools     {', '.join(profile.tools)}")
     for kind in KINDS:
         print(f"  {kind:<9} {', '.join(profile.pieces(kind)) or '-'}")
+    return 0
+
+
+def cmd_orca_project_set(args) -> int:
+    key = orca_projects.set_project(ROOT, args.path, args.harness, args.account)
+    print(f'spellbook: mapped {key} to {args.account}/{args.harness}')
+    return 0
+
+
+def cmd_orca_project_set_group(args) -> int:
+    key = orca_projects.set_group(ROOT, args.prefix, args.harness, args.account)
+    print(f'spellbook: mapped group {key} to {args.account}/{args.harness}')
+    return 0
+
+
+def cmd_orca_project_unset(args) -> int:
+    print(f'spellbook: removed mapping for {orca_projects.unset_project(ROOT, args.path)}')
+    return 0
+
+
+def cmd_orca_project_unset_group(args) -> int:
+    print(f'spellbook: removed group mapping {orca_projects.unset_group(ROOT, args.prefix)}')
+    return 0
+
+
+def cmd_orca_project_list(args) -> int:
+    for key, (account, harness) in sorted(orca_projects.list_projects(ROOT).items()):
+        kind = 'group' if key.endswith('/*') else 'project'
+        print(f'{kind} {shlex.quote(key)} {account} {harness}')
+    return 0
+
+
+def cmd_orca_project_resolve(args) -> int:
+    print(json.dumps(orca_projects.resolve_project(ROOT, args.path), sort_keys=True))
     return 0
 
 
@@ -118,6 +155,29 @@ def parser() -> argparse.ArgumentParser:
     orca = sub.add_parser('orca', help='start Orca with a global profile (owner only)')
     selection_flags(orca)
     orca.set_defaults(run=lambda args: launch_orca(ROOT, args.profile, account=args.account))
+    orca_project = sub.add_parser('orca-project', help='map Orca workspaces to per-project Spellbook profiles')
+    orca_project_sub = orca_project.add_subparsers(dest='orca_project_command', required=True)
+    project_set = orca_project_sub.add_parser('set', help='set a repository profile mapping (owner only)')
+    project_set.add_argument('path', type=Path)
+    project_set.add_argument('harness')
+    project_set.add_argument('--account', default='personal')
+    project_set.set_defaults(run=cmd_orca_project_set)
+    project_set_group = orca_project_sub.add_parser('set-group', help='set a repository-prefix mapping (owner only)')
+    project_set_group.add_argument('prefix')
+    project_set_group.add_argument('harness')
+    project_set_group.add_argument('--account', default='personal')
+    project_set_group.set_defaults(run=cmd_orca_project_set_group)
+    project_unset = orca_project_sub.add_parser('unset', help='remove a repository profile mapping (owner only)')
+    project_unset.add_argument('path', type=Path)
+    project_unset.set_defaults(run=cmd_orca_project_unset)
+    project_unset_group = orca_project_sub.add_parser('unset-group', help='remove a repository-prefix mapping (owner only)')
+    project_unset_group.add_argument('prefix')
+    project_unset_group.set_defaults(run=cmd_orca_project_unset_group)
+    project_list = orca_project_sub.add_parser('list', help='list repository profile mappings')
+    project_list.set_defaults(run=cmd_orca_project_list)
+    project_resolve = orca_project_sub.add_parser('resolve', help='resolve a repository runtime mapping as JSON')
+    project_resolve.add_argument('path', type=Path)
+    project_resolve.set_defaults(run=cmd_orca_project_resolve)
     return top
 
 

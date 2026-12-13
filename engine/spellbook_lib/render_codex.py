@@ -109,6 +109,10 @@ def render_codex(resolved, link_skills, *, account='personal', launch_cwd: Path 
                 # keep those for launched or shared-trusted folders and for managed hooks.
                 config.update(_running_session_approvals(config_path, previous,
                                                          _allowed_projects(launch_cwd) | shared_folders))
+            if current_config and (config_trusted or _matches_baseline(config_path, previous)):
+                ui_state = _codex_ui_state(current_config)
+                if ui_state:
+                    config['tui'] = {**config.get('tui', {}), **ui_state}
             if shared:
                 projects = config.setdefault('projects', {})
                 for folder in sorted(trusted_folders(resolved.global_root) - set(projects)):
@@ -180,6 +184,19 @@ def approval_baseline(runtime: Path):
     return ((runtime / 'config.toml').read_bytes(), (runtime / MANIFEST).read_bytes())
 
 
+# Codex keeps its own UI state (screen reader detection, new-model notices) in [tui], beside the
+# status_line spellbook renders. That state is not an approval: it must neither stop approvals from
+# being carried nor be erased by a render, or Codex asks again on every launch.
+SPELLBOOK_TUI_KEYS = ('status_line',)
+
+
+def _codex_ui_state(config: dict) -> dict:
+    tui = config.get('tui')
+    if not isinstance(tui, dict):
+        return {}
+    return {key: value for key, value in tui.items() if key not in SPELLBOOK_TUI_KEYS}
+
+
 def _without_approvals(content: bytes) -> dict:
     config = tomllib.loads(content.decode())
     projects = config.pop('projects', {})
@@ -191,7 +208,22 @@ def _without_approvals(content: bytes) -> dict:
     hooks.pop('state', None)
     if not hooks:
         config.pop('hooks', None)
+    if isinstance(config.get('tui'), dict):
+        config['tui'] = {key: value for key, value in config['tui'].items() if key in SPELLBOOK_TUI_KEYS}
+        if not config['tui']:
+            del config['tui']
     return config
+
+
+def _matches_baseline(config_path: Path, manifest: dict) -> bool:
+    """config.toml differs from the rendered baseline only by approvals and Codex UI state."""
+    baseline = manifest.get('config_baseline')
+    if not isinstance(baseline, str):
+        return False
+    try:
+        return _without_approvals(baseline.encode()) == _without_approvals(config_path.read_bytes())
+    except (OSError, ValueError):
+        return False
 
 
 def _permitted_approvals(before: dict, after: dict, allowed_projects: set[str], allowed_hooks: list[str]) -> dict:

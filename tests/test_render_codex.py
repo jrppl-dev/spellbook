@@ -246,6 +246,42 @@ class CodexRender(unittest.TestCase):
         self.assertEqual(config['projects'][str(Path.cwd())]['trust_level'], 'trusted')
         self.assertEqual(config['hooks']['state'][hook_key]['trusted_hash'], 'sha256:x')
 
+    def assert_codex_ui_state_keeps_hook_approvals(self, session_ended):
+        from spellbook_lib.render_codex import approval_baseline, record_approvals
+        self.prepare()
+        runtime = render(self.resolved(), 'codex', link_skills)
+        hook_key = json.loads((runtime / '.spellbook-render.json').read_text())['managed_hook_keys'][0]
+        baseline = approval_baseline(runtime)
+        path = runtime / 'config.toml'
+        path.write_text(path.read_text() + '\n[tui]\nscreen_reader_detection_done = true\n'
+                        '[tui.model_availability_nux]\n"new-model" = 1\n'
+                        f'[hooks.state.{json.dumps(hook_key)}]\ntrusted_hash="sha256:x"\n')
+        if session_ended:
+            record_approvals(runtime, baseline, Path.cwd())
+        render(self.resolved(), 'codex', link_skills)
+        render(self.resolved(), 'codex', link_skills)
+        config = tomllib.loads(path.read_text())
+        self.assertEqual(config['hooks']['state'][hook_key]['trusted_hash'], 'sha256:x')
+        self.assertIs(config['tui']['screen_reader_detection_done'], True)
+        self.assertEqual(config['tui']['model_availability_nux'], {'new-model': 1})
+
+    def test_codex_ui_state_keeps_approvals_of_an_ended_session(self):
+        self.assert_codex_ui_state_keeps_hook_approvals(session_ended=True)
+
+    def test_codex_ui_state_keeps_approvals_of_a_running_session(self):
+        self.assert_codex_ui_state_keeps_hook_approvals(session_ended=False)
+
+    def test_codex_ui_state_is_not_carried_from_a_tampered_config(self):
+        self.prepare()
+        runtime = render(self.resolved(), 'codex', link_skills)
+        path = runtime / 'config.toml'
+        path.write_text('model="unexpected"\n' + path.read_text()
+                        + '\n[tui]\nscreen_reader_detection_done = true\n')
+        render(self.resolved(), 'codex', link_skills)
+        config = tomllib.loads(path.read_text())
+        self.assertNotIn('model', config)
+        self.assertNotIn('tui', config)
+
     def test_concurrent_launch_drops_unrelated_or_tampered_approvals(self):
         self.prepare()
         runtime = render(self.resolved(), 'codex', link_skills)

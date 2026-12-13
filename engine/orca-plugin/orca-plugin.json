@@ -1,0 +1,46 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "spellbook-orca-projects",
+  "name": "Spellbook Orca Projects",
+  "version": "0.1.0",
+  "description": "Apply per-repository Spellbook runtimes to Orca agent terminal launches.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "main": "worker.mjs",
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "terminal:send"
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "spellbook.map-project-profile",
+        "title": "Map this project to a Spellbook profile",
+        "when": "workspace"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.launch.before"
+      }
+    ],
+    "settings": [
+      {
+        "key": "spellbookPath",
+        "title": "Spellbook executable path",
+        "description": "Optional absolute path to the Spellbook executable. Leave empty to use the default location or PATH.",
+        "type": "string",
+        "default": ""
+      }
+    ]
+  }
+}

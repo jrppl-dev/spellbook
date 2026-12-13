@@ -2,7 +2,7 @@
 tools    = ["claude", "codex"]
 rules    = ["core", "personal", "style-senior"]
 skills   = ["tdd", "grilling", "research", "caveman"]
-hooks    = ["boot", "guards", "pr-comment-guard", "self-review"]
+hooks    = ["boot", "guards", "pr-comment-guard", "self-review", "whoami"]
 plugins  = ["spells", "dev-mods"]
 settings = ["permissions", "personal", "codex-preferences", "codex-mcp"]
 statusline = "default"

@@ -1,0 +1,15 @@
+{
+  "codex": {
+    "mcp_servers": {
+      "sculta": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "-p",
+          "sculta-3d@0.4.6",
+          "sculta-mcp"
+        ]
+      }
+    }
+  }
+}
