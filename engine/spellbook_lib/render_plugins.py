@@ -72,30 +72,40 @@ def _project_tree(root: Path, descriptor: Path, boundary: Path) -> None:
             pending.extend(path.iterdir())
 
 
+def _marketplace_selection(name: str, data: dict) -> tuple[str, list[str]]:
+    """The descriptor's marketplace and selected plugins; both default to the descriptor name."""
+    marketplace = data.get('marketplace', name)
+    plugins = data.get('plugins', [name])
+    if not isinstance(marketplace, str) or not NAME.fullmatch(marketplace):
+        raise ValueError('marketplace must be a catalog name')
+    if (not isinstance(plugins, list) or not plugins or
+            not all(isinstance(item, str) and NAME.fullmatch(item) for item in plugins)):
+        raise ValueError('plugins must be a nonempty list of plugin names')
+    return marketplace, plugins
+
+
+def _manifest_entries(manifest: dict, marketplace: str) -> list[dict]:
+    if manifest.get('name') != marketplace:
+        raise ValueError('marketplace name does not match marketplace.json')
+    entries = manifest.get('plugins')
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise ValueError('marketplace.json requires a plugins list')
+    return entries
+
+
 def claude_plugin_settings(resolved: Resolved, staged: dict[str, str]) -> dict:
     marketplaces, enabled = {}, {}
     for name, text in staged.items():
         descriptor = resolved.pieces['plugins'][name]
         try:
-            data = tomllib.loads(descriptor.read_text())
-            marketplace = data.get('marketplace', name)
-            plugins = data.get('plugins', [name])
-            if not isinstance(marketplace, str) or not NAME.fullmatch(marketplace):
-                raise ValueError('marketplace must be a catalog name')
-            if (not isinstance(plugins, list) or not plugins or
-                    not all(isinstance(item, str) and NAME.fullmatch(item) for item in plugins)):
-                raise ValueError('plugins must be a nonempty list of plugin names')
+            marketplace, plugins = _marketplace_selection(name, tomllib.loads(descriptor.read_text()))
             source = tomllib.loads(text)['source']
             if 'git' in source:
                 native = {'source': 'git', 'url': source['git']}
             else:
                 root = Path(source['path'])
                 manifest = json.loads((root / '.claude-plugin/marketplace.json').read_text())
-                if manifest.get('name') != marketplace:
-                    raise ValueError('marketplace name does not match marketplace.json')
-                entries = manifest.get('plugins')
-                if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
-                    raise ValueError('marketplace.json requires a plugins list')
+                entries = _manifest_entries(manifest, marketplace)
                 available = {entry.get('name') for entry in entries}
                 if not set(plugins).issubset(available):
                     raise ValueError('selected plugins are missing from marketplace.json')
@@ -121,6 +131,43 @@ def claude_plugin_settings(resolved: Resolved, staged: dict[str, str]) -> dict:
     if not marketplaces:
         return {}
     return {'extraKnownMarketplaces': marketplaces, 'enabledPlugins': enabled}
+
+
+def codex_plugin_config(resolved: Resolved, staged: dict[str, str]) -> dict:
+    """Codex config.toml marketplaces and plugin switches for the selected descriptors.
+
+    Only global path sources with a Codex manifest qualify: Codex has no equivalent of the project plugin
+    content checks, and render never fetches git. Selected plugins the Codex manifest does not list are
+    Claude-only and are left out; Claude instead rejects them.
+    """
+    marketplaces, enabled = {}, {}
+    for name, text in staged.items():
+        if name in resolved.project_plugins:
+            continue
+        descriptor = resolved.pieces['plugins'][name]
+        try:
+            source = tomllib.loads(text)['source']
+            if 'path' not in source:
+                continue
+            root = Path(source['path'])
+            manifest_path = root / '.agents/plugins/marketplace.json'
+            if not manifest_path.is_file():
+                continue
+            marketplace, plugins = _marketplace_selection(name, tomllib.loads(descriptor.read_text()))
+            available = {entry.get('name') for entry in _manifest_entries(json.loads(manifest_path.read_text()), marketplace)}
+            selected = [plugin for plugin in plugins if plugin in available]
+            if not selected:
+                continue
+            value = {'source_type': 'local', 'source': str(root)}
+            if marketplace in marketplaces and marketplaces[marketplace] != value:
+                raise ValueError(f'conflicting sources for marketplace {marketplace}')
+            marketplaces[marketplace] = value
+            enabled.update({f'{plugin}@{marketplace}': {'enabled': True} for plugin in selected})
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            raise ValueError(f'{descriptor}: invalid Codex plugin marketplace ({error})') from error
+    if not marketplaces:
+        return {}
+    return {'marketplaces': marketplaces, 'plugins': enabled}
 
 
 def ensure_plugins_installed(runtime: Path, *, resolved: Resolved | None = None, runner=None) -> None:
@@ -160,9 +207,12 @@ def ensure_plugins_installed(runtime: Path, *, resolved: Resolved | None = None,
     project_ids = set()
     if resolved is not None:
         for name in resolved.project_plugins:
-            data = tomllib.loads(resolved.pieces['plugins'][name].read_text())
-            project_ids.update(f'{plugin}@{data.get("marketplace", name)}'
-                               for plugin in data.get('plugins', [name]))
+            descriptor = resolved.pieces['plugins'][name]
+            try:
+                marketplace, plugins = _marketplace_selection(name, tomllib.loads(descriptor.read_text()))
+            except ValueError as error:
+                raise ValueError(f'{descriptor}: invalid plugin marketplace ({error})') from error
+            project_ids.update(f'{plugin}@{marketplace}' for plugin in plugins)
 
     def run(arguments):
         try:
