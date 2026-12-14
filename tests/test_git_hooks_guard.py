@@ -1295,6 +1295,23 @@ class GitHooksGuard(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn("protected", result.stderr)
 
+    def test_rendered_handoff_launchers_run(self):
+        plugin = self.tree / "catalog/plugins/spells/build"
+        project = self.tree / "project"
+        project.mkdir()
+        for skill in ("claude/spell/skills/handoff", "codex/spell/skills/spell-handoff"):
+            scripts = plugin / skill / "scripts"
+            scripts.mkdir(parents=True)
+            launcher = scripts / "continue.sh"
+            launcher.write_text("fixture")
+            (scripts / "other.sh").write_text("fixture")
+            with self.subTest(launcher=skill):
+                result = run(self.tree, f"bash {launcher} claude demo-task {project}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                result = run(self.tree, f"bash {scripts / 'other.sh'} claude demo-task {project}")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("protected", result.stderr)
+
     def test_substitution_after_quoted_separator_is_parsed(self):
         result = run(self.tree, 'echo "a: $(grep -c x "$f") b; c: $(grep -c y "$f")"')
         self.assertEqual(result.returncode, 0, result.stderr)
