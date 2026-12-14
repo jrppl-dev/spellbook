@@ -1551,7 +1551,11 @@ def readonly_command(words):
 
 REMOTE_REPOSITORY = re.compile(r'(?:[A-Za-z][A-Za-z0-9+.-]*://|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:)[^\s]+')
 CLONE_PATH_OPTIONS = {'--separate-git-dir', '--template', '--reference', '--reference-if-able'}
-HANDOFF_LAUNCHER = Path('catalog/plugins/spells/plugins/spell/skills/handoff/scripts/continue.sh')
+# The plugin source, and the per-harness copies bin/build renders, which installed sessions run.
+HANDOFF_LAUNCHERS = tuple(Path('catalog/plugins/spells') / launcher for launcher in (
+    'plugins/spell/skills/handoff/scripts/continue.sh',
+    'build/claude/spell/skills/handoff/scripts/continue.sh',
+    'build/codex/spell/skills/spell-handoff/scripts/continue.sh'))
 
 
 def runs_handoff_launcher(words):
@@ -1565,8 +1569,9 @@ def runs_handoff_launcher(words):
     if not script.is_absolute():
         return False
     folded = write_protection().folded
-    return any(folded(script.resolve()) == folded((root / HANDOFF_LAUNCHER).resolve())
-               for root in (Path(__file__).resolve().parents[3], Path.home() / '.spellbook'))
+    return any(folded(script.resolve()) == folded((root / launcher).resolve())
+               for root in (Path(__file__).resolve().parents[3], Path.home() / '.spellbook')
+               for launcher in HANDOFF_LAUNCHERS)
 
 
 # Orca's default plugin folder, the same location engine/spellbook_lib/path_shim.py uses for Orca homes.
