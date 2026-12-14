@@ -15,6 +15,7 @@ from .folder_trust import launch_folders as _allowed_projects, permitted_folders
 from .profile import NAME
 from .render import (MANIFEST, RenderError, _env_links, _fingerprint, _hooks, _json, _merge,
                      _partition_hooks, _plugins, _runtime_paths, _settings, _write)
+from .render_plugins import codex_plugin_config
 
 
 def _text(path: Path, text: str) -> None:
@@ -51,9 +52,9 @@ def _paths(runtime: Path, root: Path) -> None:
             raise RenderError(f'{runtime / name}: runtime symlink is not allowed')
 
 
-def _managed_config(settings: dict) -> dict:
+def _managed_config(settings: dict, plugin_config: dict) -> dict:
     """The config.toml content spellbook owns, before approvals and Codex UI state are carried."""
-    config = {'cli_auth_credentials_store': 'file'}
+    config = _merge({'cli_auth_credentials_store': 'file'}, plugin_config)
     # Claude permission expressions have no native Codex equivalent.
     if 'model' in settings:
         if not isinstance(settings['model'], str):
@@ -78,7 +79,7 @@ def render_codex(resolved, link_skills, *, account='personal', launch_cwd: Path 
         settings = _settings(resolved, 'codex')
         plugins = _plugins(resolved)
         fingerprint = _fingerprint(resolved, 'codex')
-        config = _managed_config(settings)
+        config = _managed_config(settings, codex_plugin_config(resolved, plugins))
         prepare_account(resolved.active.root, 'codex', account, resolved.profile.name)
         # Folder trust is shared only between runtimes of the global harness.
         shared = runtime.resolve().is_relative_to((resolved.global_root / 'runtime').resolve())

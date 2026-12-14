@@ -133,6 +133,43 @@ def claude_plugin_settings(resolved: Resolved, staged: dict[str, str]) -> dict:
     return {'extraKnownMarketplaces': marketplaces, 'enabledPlugins': enabled}
 
 
+def codex_plugin_config(resolved: Resolved, staged: dict[str, str]) -> dict:
+    """Codex config.toml marketplaces and plugin switches for the selected descriptors.
+
+    Only global path sources with a Codex manifest qualify: Codex has no equivalent of the project plugin
+    content checks, and render never fetches git. Selected plugins the Codex manifest does not list are
+    Claude-only and are left out; Claude instead rejects them.
+    """
+    marketplaces, enabled = {}, {}
+    for name, text in staged.items():
+        if name in resolved.project_plugins:
+            continue
+        descriptor = resolved.pieces['plugins'][name]
+        try:
+            source = tomllib.loads(text)['source']
+            if 'path' not in source:
+                continue
+            root = Path(source['path'])
+            manifest_path = root / '.agents/plugins/marketplace.json'
+            if not manifest_path.is_file():
+                continue
+            marketplace, plugins = _marketplace_selection(name, tomllib.loads(descriptor.read_text()))
+            available = {entry.get('name') for entry in _manifest_entries(json.loads(manifest_path.read_text()), marketplace)}
+            selected = [plugin for plugin in plugins if plugin in available]
+            if not selected:
+                continue
+            value = {'source_type': 'local', 'source': str(root)}
+            if marketplace in marketplaces and marketplaces[marketplace] != value:
+                raise ValueError(f'conflicting sources for marketplace {marketplace}')
+            marketplaces[marketplace] = value
+            enabled.update({f'{plugin}@{marketplace}': {'enabled': True} for plugin in selected})
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            raise ValueError(f'{descriptor}: invalid Codex plugin marketplace ({error})') from error
+    if not marketplaces:
+        return {}
+    return {'marketplaces': marketplaces, 'plugins': enabled}
+
+
 def ensure_plugins_installed(runtime: Path, *, resolved: Resolved | None = None, runner=None) -> None:
     """Install enabled Claude plugins through the binary, never shell wrappers."""
     import os
@@ -170,8 +207,11 @@ def ensure_plugins_installed(runtime: Path, *, resolved: Resolved | None = None,
     project_ids = set()
     if resolved is not None:
         for name in resolved.project_plugins:
-            marketplace, plugins = _marketplace_selection(
-                name, tomllib.loads(resolved.pieces['plugins'][name].read_text()))
+            descriptor = resolved.pieces['plugins'][name]
+            try:
+                marketplace, plugins = _marketplace_selection(name, tomllib.loads(descriptor.read_text()))
+            except ValueError as error:
+                raise ValueError(f'{descriptor}: invalid plugin marketplace ({error})') from error
             project_ids.update(f'{plugin}@{marketplace}' for plugin in plugins)
 
     def run(arguments):
