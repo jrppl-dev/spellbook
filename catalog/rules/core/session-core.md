@@ -18,4 +18,5 @@ Applies when a profile selects the core rule set.
 
 ## Skills (read only when triggered)
 - Invoke spell:standards (Codex: $spell-standards; standalone: standards) when writing, changing, reviewing or giving an opinion on source code. Configuration, docs, notes, tickets and harness work with no source changes do not trigger it. For design, new types, endpoints or fields, refactoring and smell fixes, it routes to spell:code-design-patterns (Codex: $spell-code-design-patterns).
-- Reviewing a diff, branch or PR: load references/code-review.md from the spell code-review skill selected in the active profile. Resolve skills from the active harness catalog first, then the global catalog. Report a required missing skill; never guess its instructions.
+- Reviewing a diff, branch or PR: load references/code-review.md from the spell code-review skill.
+- Needed skill not loaded in this session: resolve its SKILL.md from local/skills/, then catalog/skills/, then catalog/plugins/. Check a trusted project install before ~/.spellbook. The active profile does not select it: ask the user first, and name its source and any executables it ships. Not found: report it and never guess its instructions.
