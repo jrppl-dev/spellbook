@@ -16,7 +16,7 @@ from spellbook_lib.launcher import launch, runtime_dir, init_project, use, sync,
 from spellbook_lib.trust import set_trusted
 from spellbook_lib.orca import launch_orca
 from spellbook_lib import orca_projects
-from spellbook_lib import draft, vendor
+from spellbook_lib import draft, statusline_theme, vendor
 from spellbook_lib.boot import BOOT_BUDGET_CHARS, collect_rules, rule_section, validate_core_budget
 from spellbook_lib.resolve import resolve, resolve_profile, profile_path
 from spellbook_lib.profile import KINDS, NAME, TOOLS, ProfileError, load_profile  # noqa: E402
@@ -94,6 +94,17 @@ def cmd_orca_project_resolve(args) -> int:
     return 0
 
 
+def cmd_theme(args) -> int:
+    if args.name:
+        statusline_theme.set_theme(ROOT, args.name)
+        print(f'status line theme: {args.name} (shows on the next refresh)')
+        return 0
+    active = statusline_theme.active_theme(ROOT)
+    for name in statusline_theme.available_themes(ROOT):
+        print(f'{"*" if name == active else " "} {name}')
+    return 0
+
+
 class DeprecatedHarness(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         print('spellbook: --profile is deprecated; use --harness', file=sys.stderr)
@@ -150,6 +161,9 @@ def parser() -> argparse.ArgumentParser:
     save = sub.add_parser('save', help='save the draft as a profile')
     save.add_argument('name')
     save.set_defaults(run=lambda args: draft.save(resolve(Path.cwd(), ROOT, Path.home()), args.name) or 0)
+    theme = sub.add_parser('theme', help='list status line themes, or switch to one')
+    theme.add_argument('name', nargs='?')
+    theme.set_defaults(run=cmd_theme)
     for tool in ('claude', 'codex'):
         sub.add_parser(tool, help=f'launch {tool} [--account a] [--harness h] [args...]', add_help=False)
     orca = sub.add_parser('orca', help='start Orca with a global profile (owner only)')

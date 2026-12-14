@@ -13,9 +13,11 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'catalog/statusline/default/statu
 class Statusline(unittest.TestCase):
     def run_script(self, value, **environment):
         # A new session has no controlling terminal, so width comes only from the environment given here.
+        # The theme is pinned so the theme saved in this install never changes what the tests see.
         result = subprocess.run(['bash', str(SCRIPT)], input=value, text=True, capture_output=True,
                                 start_new_session=True,
-                                env={**os.environ, 'COLUMNS': '', 'STATUSLINE_WIDTH': '', **environment})
+                                env={**os.environ, 'COLUMNS': '', 'STATUSLINE_WIDTH': '',
+                                     'STATUSLINE_THEME': 'matrix', **environment})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, '')
         return re.sub(r'\x1b\[[0-9;]*m', '', result.stdout)
@@ -105,6 +107,45 @@ class Statusline(unittest.TestCase):
             output = self.run_script(value, CLAUDE_CONFIG_DIR='', HOME=folder)
             self.assertNotIn('OPERATOR', output)
             self.assertIn('▌CONSTRUCT  Sample model', output)
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq required for populated status')
+    def test_fallout_theme_changes_titles_glyphs_and_filler(self):
+        value = json.dumps({'model': {'display_name': 'Sample model'},
+                            'context_window': {'used_percentage': 50},
+                            'rate_limits': {'five_hour': {'used_percentage': 25},
+                                            'seven_day': {'used_percentage': 40}}})
+        with tempfile.TemporaryDirectory() as folder:
+            rows = self.run_script(value, STATUSLINE_THEME='fallout', STATUSLINE_WIDTH='100',
+                                   CLAUDE_CONFIG_DIR='', HOME=folder).splitlines()
+        self.assertTrue(rows[0].startswith('> TERMINAL  Sample model'), rows[0])
+        self.assertIn(' | RADS ' + '█' * 10 + '░' * 10 + ' 50% rads', rows[0])
+        self.assertIn('> STATUS    AP ' + '█' * 15 + '░' * 5 + ' 75% | HP   ' + '█' * 12 + '░' * 8 + ' 60%', rows[1])
+        self.assertEqual(rows[0].index('|'), rows[1].index('|'))
+        self.assertEqual(rows[0].index('█'), rows[1].index('█', rows[1].index('|')))
+        self.assertTrue(rows[2].startswith('> PERKS     no perks equipped  · · '), rows[2])
+        for row in rows:
+            self.assertEqual(len(row), 96, row)
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq required for populated status')
+    def test_saved_theme_selects_the_look_and_bad_names_fall_back_to_matrix(self):
+        value = json.dumps({'model': {'display_name': 'Sample model'}})
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'state').mkdir()
+            saved = Path(folder) / 'state/statusline-theme'
+            looks = {}
+            for name in ('fallout\n', 'fallout', 'missing\n', '../themes/fallout\n', ''):
+                saved.write_text(name)
+                looks[name] = self.run_script(value, STATUSLINE_THEME='', SPELLBOOK_ROOT=folder,
+                                              CLAUDE_CONFIG_DIR='', HOME=folder)
+            saved.unlink()
+            looks['none'] = self.run_script(value, STATUSLINE_THEME='', SPELLBOOK_ROOT=folder,
+                                            CLAUDE_CONFIG_DIR='', HOME=folder)
+            looks['env'] = self.run_script(value, STATUSLINE_THEME='Bad Name', SPELLBOOK_ROOT=folder,
+                                           CLAUDE_CONFIG_DIR='', HOME=folder)
+        self.assertIn('> TERMINAL  Sample model', looks['fallout\n'])
+        self.assertIn('> TERMINAL  Sample model', looks['fallout'])
+        for name in ('missing\n', '../themes/fallout\n', '', 'none', 'env'):
+            self.assertIn('▌CONSTRUCT  Sample model', looks[name], name)
 
     def test_empty_input(self):
         self.assertEqual(self.run_script('', CLAUDE_CONFIG_DIR=''), '')

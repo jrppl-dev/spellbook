@@ -15,7 +15,15 @@ fmt_epoch() { date -r "$1" +%H:%M 2>/dev/null || date -d "@$1" +%H:%M; }   # BSD
 rst=$'\033[0m'
 piece=${BASH_SOURCE[0]%/*}; [ "$piece" = "${BASH_SOURCE[0]}" ] && piece=.
 piece=$(cd "$piece" && pwd -P)   # builtins only: the script must run with a bare PATH
-. "$piece/themes/matrix.sh"
+# Theme: STATUSLINE_THEME, else the name `spellbook theme` saved, else matrix. A bad name or missing file falls back
+# to matrix, so the status line never breaks; the state file only names a theme file inside this piece.
+theme=${STATUSLINE_THEME:-}
+if [ -z "$theme" ]; then
+  root=${SPELLBOOK_ROOT:-$piece/../../..}
+  { IFS= read -r theme <"$root/state/statusline-theme"; } 2>/dev/null
+fi
+[[ "$theme" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$piece/themes/$theme.sh" ]] || theme=matrix
+. "$piece/themes/$theme.sh"
 # severity_color <used%>: ok <70, warn <90, bad otherwise
 severity_color() { local p=${1%.*}; if [ "$p" -ge 90 ]; then printf '%s' "$c_bad"; elif [ "$p" -ge 70 ]; then printf '%s' "$c_warn"; else printf '%s' "$c_ok"; fi; }
 GAUGE=20
