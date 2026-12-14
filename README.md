@@ -20,6 +20,7 @@
 - [Profiles](#-profiles)
 - [Accounts and folder mappings](#-accounts-and-folder-mappings)
 - [Orca project profiles](#orca-project-profiles)
+- [Status line themes](#-status-line-themes)
 - [Safety](#%EF%B8%8F-safety)
 - [Maintaining spells](#-maintaining-spells)
 - [Roadmap](#%EF%B8%8F-roadmap)
@@ -112,6 +113,7 @@ spellbook sync                            # rebuild runtimes after you change pi
 | `spellbook vendor install` | Download the pinned third-party skills, check each one against its reviewed fingerprint, and install the ones that match. | owner |
 | `spellbook vendor seed --from <folder>` | Install third-party skills **without downloading**, by copying them from a folder where they are already installed (for example, an older setup). Each copy is checked against the same reviewed fingerprints; anything that does not match is skipped and reported. | owner |
 | `spellbook orca` | Start the Orca app with a global profile. Quit Orca first. | owner |
+| `spellbook theme [name]` | Without a name, list the Claude status line themes (`*` marks the active one). With a name, switch to that theme. | anyone |
 
 **Owner operations** ask you to type the install folder's name to confirm, and refuse to run inside agent sessions. Agents can still use `add`, `list`, `show`, `sync` and launches.
 
@@ -185,6 +187,36 @@ The stored wildcard keys end in `/*`. Remote groups use `host/path/*` and match 
 
 In Orca's command palette, choose **Map this project to a Spellbook profile**. The plugin opens a terminal and types a shell-quoted `spellbook orca-project set <workspace-path> '<profile>'` command without executing it. Replace `<profile>`, press Enter, then confirm the owner prompt by typing the requested folder name in that terminal. The plugin does not answer the prompt or run the mapping command for you. The launch hook currently covers agent CLIs in terminals; Orca does not fire it for graphical native chats.
 
+## 🎨 Status line themes
+
+The Claude status line (`catalog/statusline/default`) comes in themes. A theme sets the colors and the layout: row and gauge titles, gauge glyphs, separators, row markers and the filler after each row. Every theme shows the same data.
+
+| Theme | Look |
+|---|---|
+| `matrix` (default) | Green on black. Rows `OPERATOR`, `CONSTRUCT`, `UPLINK`, `PROGRAMS` and `EXIT`, with thin line gauges. Katakana "digital rain" fills each row. |
+| `fallout` | Amber phosphor terminal. Rows start with a `> ` prompt: `DWELLER`, `TERMINAL`, `STATUS`, `PERKS` and `EVAC`. Context shows as `RADS`, and the 5-hour and weekly quotas as `AP` and `HP`, with block gauges. A dotted scanline fills each row. |
+
+**Change the theme.** Run it in a shell, or inside Claude Code with a `!` prefix:
+
+```sh
+spellbook theme            # list themes; * marks the active one
+spellbook theme fallout    # switch
+! spellbook theme matrix   # same, from the Claude Code prompt
+```
+
+- The new theme shows on the next status line refresh (at most 60 seconds). No relaunch or `sync` is needed.
+- The command costs no model tokens: only a skill or slash command would send text to the model.
+- The choice is saved in `state/statusline-theme` and applies to every Claude profile that uses the status line.
+- To try a theme in one shell only, set `STATUSLINE_THEME=<name>`. It overrides the saved choice.
+- An unknown or missing theme falls back to `matrix`, so the status line never breaks.
+
+**Add a theme.** Copy `catalog/statusline/default/themes/matrix.sh` to `themes/<name>.sh` and change it. Use lower-case letters, digits, `-` and `_` in the name. The theme must sit in the `themes/` folder of the status line piece that your profile uses, or that piece shows `matrix` instead. A theme file sets every one of these (a missing one blanks the status line):
+
+- colors by role: `c_frame`, `c_dim`, `c_text`, `c_hi`, `c_ok`, `c_warn` and `c_bad`;
+- titles and notes: the `t_*` and `n_*` variables;
+- gauge glyphs `g_on` and `g_off`, and the separator `sep`;
+- `label()` (row marker and title) and `filler()` (what fills the row).
+
 ## 🛡️ Safety
 
 **Guards** inspect agent tool calls and block risky ones, such as skipping Git hooks or editing spellbook's own controls. They are a safety net, not a sandbox. Read the [threat model](docs/guards-threat-model.md) for what they cover and what they knowingly do not.
@@ -209,15 +241,7 @@ ERROR findings block the push; WARNING findings print. Install both scanners on 
 
 Work in progress and planned:
 
-- [ ] Add multiple statusline themes and templates
-
-### Statusline themes
-
-Planned themes beside the current `default` (`catalog/statusline/default`):
-
-| Theme | Look |
-|---|---|
-| Matrix | Green on black. Four labelled rows: `OPERATOR` (profile and account), `CONSTRUCT` (model), `UPLINK` (5-hour and weekly quota bars with reset time), `PROGRAMS` (loaded plugins). Free space fills with katakana "digital rain". |
+- [x] Add multiple statusline themes and templates: see [Status line themes](#-status-line-themes)
 
 ## 📚 Further reading
 

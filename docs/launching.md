@@ -35,6 +35,7 @@ See [accounts](accounts.md) for the full rules.
 - Status line pieces live in `local/statusline/<name>/` (preferred) or `catalog/statusline/<name>/`. Each has a `claude.json` manifest and a script inside the piece.
 - The manifest needs `type: "command"`, a `command` that uses `{piece}/...` as a whole shell word, and a positive whole-number `refreshInterval` in seconds.
 - Project profiles cannot select or define status lines. Settings fragments cannot set `statusLine`.
+- The default status line takes its colors and layout from `themes/<name>.sh`. Select one with `spellbook theme <name>`, which saves the name in `state/statusline-theme`. `STATUSLINE_THEME` overrides the saved name. An unknown name falls back to `matrix`. See [Status line themes](../README.md#-status-line-themes).
 - The default status line shows the account and profile, model, context use, quota left, and the skills, agents and MCP servers used in the session. It prints nothing without `jq` or input.
 - The context bar counts the real tokens of the last request. It warns at `HANDOFF_WARN` (default 100k) and says "handoff now" at `HANDOFF_AT` (default 150k), with a ready `/spell:handoff <slug>` command. When the exact count is missing it estimates from the window percentage and marks the number with `~`.
 

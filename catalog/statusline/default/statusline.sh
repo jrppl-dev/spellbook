@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Claude Code status line (terminal only, costs no model tokens). Reads the status JSON on stdin. Needs jq.
-# Green-on-black "digital rain" look. One short row per group, each padded with rain to the terminal width:
+# One short row per group, each padded with the theme's filler to the terminal width (matrix theme titles shown):
 #   OPERATOR (account, login email) · CONSTRUCT (model, context signal) · UPLINK (5h and weekly quota left)
 #   · PROGRAMS (skills, agents and MCP servers used this session) · EXIT (handoff command, only when due).
 # Width: STATUSLINE_WIDTH, else COLUMNS, else the controlling terminal; unknown width means no padding.
 # Every segment degrades to nothing when its data is absent.
+# Colors, titles, notes, gauge glyphs, sep, label() and filler() come from themes/<name>.sh.
 set -u
 in=$(cat)
 # Remove Unicode C0, DEL and C1 before shell substitution or terminal output.
@@ -12,42 +13,40 @@ clean='gsub("[\u0000-\u001f\u007f-\u009f]"; "")'
 
 fmt_epoch() { date -r "$1" +%H:%M 2>/dev/null || date -d "@$1" +%H:%M; }   # BSD, then GNU
 rst=$'\033[0m'
-dark=$'\033[38;5;22m'; dim=$'\033[38;5;28m'; green=$'\033[38;5;46m'; glow=$'\033[1;38;5;157m'
-amber=$'\033[38;5;214m'; red=$'\033[38;5;196m'
-# color by used%: green <70, amber <90, red otherwise
-col() { local p=${1%.*}; if [ "$p" -ge 90 ]; then printf '%s' "$red"; elif [ "$p" -ge 70 ]; then printf '%s' "$amber"; else printf '%s' "$green"; fi; }
+piece=${BASH_SOURCE[0]%/*}; [ "$piece" = "${BASH_SOURCE[0]}" ] && piece=.
+piece=$(cd "$piece" && pwd -P)   # builtins only: the script must run with a bare PATH
+# Theme: STATUSLINE_THEME, else the name `spellbook theme` saved, else matrix. A bad name or missing file falls back
+# to matrix, so the status line never breaks; the state file only names a theme file inside this piece.
+theme=${STATUSLINE_THEME:-}
+if [ -z "$theme" ]; then
+  root=${SPELLBOOK_ROOT:-$piece/../../..}
+  { IFS= read -r theme <"$root/state/statusline-theme"; } 2>/dev/null
+fi
+[[ "$theme" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$piece/themes/$theme.sh" ]] || theme=matrix
+. "$piece/themes/$theme.sh"
+# severity_color <used%>: ok <70, warn <90, bad otherwise
+severity_color() { local p=${1%.*}; if [ "$p" -ge 90 ]; then printf '%s' "$c_bad"; elif [ "$p" -ge 70 ]; then printf '%s' "$c_warn"; else printf '%s' "$c_ok"; fi; }
 GAUGE=20
-# gauge <filled 0-GAUGE> <color>: one continuous line, the empty part in dark green
+# gauge <filled 0-GAUGE> <color>: filled glyphs in the given color, the empty part in the frame color
 gauge() {
   local i on="" off=""
-  for (( i = 1; i <= GAUGE; i++ )); do [ "$i" -le "$1" ] && on+="━" || off+="━"; done
-  printf '%s%s%s%s%s' "$2" "$on" "$dark" "$off" "$rst"
+  for (( i = 1; i <= GAUGE; i++ )); do [ "$i" -le "$1" ] && on+="$g_on" || off+="$g_off"; done
+  printf '%s%s%s%s%s' "$2" "$on" "$c_frame" "$off" "$rst"
 }
-# label <NAME>: block marker and padded upper-case label
-label() { printf '%s▌%s%-10s%s' "$green" "$dim" "$1" "$rst"; }
-sep="${dark} ┃ ${rst}"
+# title <word>: right-column cell title, padded to the wider of the SIGNAL and WEEK titles so both gauges align
+title_width=$(( ${#t_signal} > ${#t_week} ? ${#t_signal} : ${#t_week} ))
+title() { printf '%s%s%s%*s' "$c_dim" "$1" "$rst" $(( title_width - ${#1} )) ''; }
 # visible <text>: terminal cells, color codes excluded
 visible() { printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 wc -m | tr -d ' '; }
 # pad <text> <cells>: right-pad with spaces to the given visible width
 pad() { local n; n=$(( $2 - $(visible "$1") )); printf '%s%*s' "$1" $(( n > 0 ? n : 0 )) ''; }
 want_slug=""
 
-rain_glyphs=(0 1 0 1 ｱ ｲ ｳ ｴ ｵ ｶ ｷ ｸ ｹ ｺ ｻ ｼ ｽ ｾ ｿ ﾀ ﾁ ﾂ ﾃ ﾄ ﾅ ﾆ ﾇ ﾈ ﾉ ﾊ ﾋ ﾌ ﾍ ﾎ ﾏ ﾐ ﾑ ﾒ ﾓ ﾔ ﾕ ﾖ ﾗ ﾘ ﾙ ﾚ ﾛ ﾜ ﾝ 7 Z :)
-# rain <cells>: random glyphs, mostly dark, a few bright heads
-rain() {
-  local i out="" r
-  for (( i = 0; i < $1; i++ )); do
-    r=$((RANDOM % 40))
-    if [ "$r" -eq 0 ]; then out+="$green"; elif [ "$r" -lt 5 ]; then out+="$dim"; else out+="$dark"; fi
-    out+="${rain_glyphs[RANDOM % ${#rain_glyphs[@]}]}"
-  done
-  printf '%s%s' "$out" "$rst"
-}
-# emit <row>: print the row, then rain to the fill width after a two-cell gap
+# emit <row>: print the row, then the theme's filler to the fill width after a two-cell gap
 emit() {
   local cells
   cells=$(( fill - $(visible "$1") - 2 ))
-  if [ "$fill" -gt 0 ] && [ "$cells" -gt 0 ]; then printf '%s  %s\n' "$1" "$(rain "$cells")"; else printf '%s\n' "$1"; fi
+  if [ "$fill" -gt 0 ] && [ "$cells" -gt 0 ]; then printf '%s  %s\n' "$1" "$(filler "$cells")"; else printf '%s\n' "$1"; fi
 }
 
 # Runtime layout: <root>/runtime/claude/<account>/<harness>.
@@ -84,8 +83,8 @@ fill=$(( width > 4 ? width - 4 : 0 ))
 # Each row has a label, a left cell and an optional right cell; right cells start in one aligned column.
 labels=(); lefts=(); rights=()
 add_row() { labels+=("$1"); lefts+=("$2"); rights+=("$3"); }
-if [ -n "$operator" ]; then add_row OPERATOR "${green}${operator}${rst}" "${email:+${glow}${email}${rst}}"
-elif [ -n "$email" ]; then add_row OPERATOR "${glow}${email}${rst}" ""; fi
+if [ -n "$operator" ]; then add_row "$t_operator" "${c_text}${operator}${rst}" "${email:+${c_hi}${email}${rst}}"
+elif [ -n "$email" ]; then add_row "$t_operator" "${c_hi}${email}${rst}" ""; fi
 
 # Handoff gauge. Every call re-sends the whole context, so cost per turn grows with the tokens sent, whatever the
 # window size; sessions past ~150k are where the quota drains. Thresholds are therefore absolute tokens.
@@ -103,29 +102,28 @@ if [ -n "$tok" ]; then
   filled=$(awk -v t="$tok" -v a="$HANDOFF_AT" -v g="$GAUGE" 'BEGIN { n = int(t * g / a); if (n > g) n = g; print n }')
   # The window percentage only decides when tokens are estimated; real tokens win otherwise.
   if [ "$tok" -ge "$HANDOFF_AT" ] || { [ -n "$est" ] && [ "${ctx%.*}" -ge 90 ]; }; then
-    c=$red; note=" !! FIND AN EXIT"; want_slug=1
-  elif [ "$tok" -ge "$HANDOFF_WARN" ]; then c=$amber; note=" ! PLAN HANDOFF"; want_slug=1
-  else c=$green; note=""; fi
-  signal="${dim}SIGNAL${rst} $(gauge "$filled" "$c") ${c}${est}$((tok / 1000))k/$((HANDOFF_AT / 1000))k${note}${rst}"
+    c=$c_bad; note=" $n_exit"; want_slug=1
+  elif [ "$tok" -ge "$HANDOFF_WARN" ]; then c=$c_warn; note=" $n_plan"; want_slug=1
+  else c=$c_ok; note=""; fi
+  signal="$(title "$t_signal") $(gauge "$filled" "$c") ${c}${est}$((tok / 1000))k/$((HANDOFF_AT / 1000))k${note}${rst}"
 elif [ -n "$ctx" ]; then
-  c=$(col "$ctx")
-  signal="${dim}SIGNAL${rst} $(gauge $(( ${ctx%.*} * GAUGE / 100 )) "$c") ${c}${ctx%.*}% ctx${rst}"
+  c=$(severity_color "$ctx")
+  signal="$(title "$t_signal") $(gauge $(( ${ctx%.*} * GAUGE / 100 )) "$c") ${c}${ctx%.*}% ${t_ctx}${rst}"
 fi
-[ -n "$model$signal" ] && add_row CONSTRUCT "${model:+${glow}${model}${rst}}" "$signal"
+[ -n "$model$signal" ] && add_row "$t_construct" "${model:+${c_hi}${model}${rst}}" "$signal"
 
 # Quota left: the 5h and weekly limits drain as they are used.
 five=""; week=""
 if [ -n "$p5" ]; then
-  left=$((100 - ${p5%.*})); c=$(col "$p5")
-  five="${dim}5H${rst} $(gauge $((left * GAUGE / 100)) "$c") ${c}${left}%${rst}"
-  [ -n "$r5" ] && five+=" ${dim}reset${rst} ${green}$(fmt_epoch "$r5")${rst}"
+  left=$((100 - ${p5%.*})); c=$(severity_color "$p5")
+  five="${c_dim}${t_five}${rst} $(gauge $((left * GAUGE / 100)) "$c") ${c}${left}%${rst}"
+  [ -n "$r5" ] && five+=" ${c_dim}${t_reset}${rst} ${c_text}$(fmt_epoch "$r5")${rst}"
 fi
 if [ -n "$p7" ]; then
-  left=$((100 - ${p7%.*})); c=$(col "$p7")
-  # Padded to the width of "SIGNAL" so both right-column gauges start in the same cell.
-  week="${dim}WEEK${rst}   $(gauge $((left * GAUGE / 100)) "$c") ${c}${left}%${rst}"
+  left=$((100 - ${p7%.*})); c=$(severity_color "$p7")
+  week="$(title "$t_week") $(gauge $((left * GAUGE / 100)) "$c") ${c}${left}%${rst}"
 fi
-[ -n "$five$week" ] && add_row UPLINK "$five" "$week"
+[ -n "$five$week" ] && add_row "$t_uplink" "$five" "$week"
 
 # Skills, subagents and MCP servers called in this session, from the transcript's tool_use blocks.
 used=""
@@ -150,7 +148,7 @@ if [ -n "$tp" ] && [ -f "$tp" ]; then
     ( umask 077; mkdir -p "$cdir" && [ -O "$cdir" ] && [ ! -L "$cdir" ] && printf '%s\n%s\n' "$size" "$used" >"$cache.$$" && mv "$cache.$$" "$cache" ) 2>/dev/null
   fi
 fi
-add_row PROGRAMS "${green}${used:-none loaded}${rst}" ""
+add_row "$t_programs" "${c_text}${used:-$n_none}${rst}" ""
 
 # Handoff command with a slug from the git branch (unless default), else the first words of the first prompt.
 if [ -n "$want_slug" ]; then
@@ -163,7 +161,7 @@ if [ -n "$want_slug" ]; then
       | select(length > 0 and (startswith("<") | not))' 2>/dev/null | head -1 \
       | awk '{ for (i = 1; i <= 4 && i <= NF; i++) printf "%s ", $i }' | slugify)
   fi
-  add_row EXIT "${amber}copy: /spell:handoff ${slug:-<slug>}${rst}" ""
+  add_row "$t_exit" "${c_warn}copy: /spell:handoff ${slug:-<slug>}${rst}" ""
 fi
 
 # The right column starts after the widest left cell that has a right cell beside it.
