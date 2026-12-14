@@ -1312,6 +1312,36 @@ class GitHooksGuard(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn("protected", result.stderr)
 
+    def test_pwd_operand_resolves_to_the_session_directory(self):
+        scripts = self.tree / "catalog/plugins/spells/build/claude/spell/skills/handoff/scripts"
+        scripts.mkdir(parents=True)
+        launcher = scripts / "continue.sh"
+        launcher.write_text("fixture")
+        project = self.tree / "project"
+        project.mkdir()
+        guards = self.tree / "catalog/hooks/guards"
+
+        def run_in(cwd, command):
+            return run_payload(self.tree, {"tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": command}})
+
+        for command in (f'bash {launcher} claude demo-task "$PWD"',
+                        f'bash {launcher} claude demo-task "${{PWD}}"',
+                        'echo x > "$PWD/notes.txt"'):
+            with self.subTest(command=command):
+                result = run_in(project, command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        for cwd, command in ((guards, 'echo x > "$PWD/guard_common.py"'),
+                             (guards, f'bash {launcher} claude demo-task "$PWD"'),
+                             (project, f'cd {guards} && echo x > "$PWD/guard_common.py"'),
+                             (project, f'PWD={guards} echo x > "$PWD/guard_common.py"'),
+                             (project, f'export PWD={guards}; echo x > "$PWD/guard_common.py"'),
+                             (project, f'cd "$X" && echo x > "$PWD/notes.txt"'),
+                             (project, 'echo x > "$OLDPWD/notes.txt"'),
+                             (project, 'echo x > "${PWD:-/tmp}/notes.txt"')):
+            with self.subTest(cwd=cwd, command=command):
+                result = run_in(cwd, command)
+                self.assertEqual(result.returncode, 2, result.stderr)
+
     def test_substitution_after_quoted_separator_is_parsed(self):
         result = run(self.tree, 'echo "a: $(grep -c x "$f") b; c: $(grep -c y "$f")"')
         self.assertEqual(result.returncode, 0, result.stderr)
