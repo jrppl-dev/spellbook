@@ -1353,6 +1353,8 @@ def command_segments(command: str, depth: int = 0, heredoc_argument: bool = Fals
 TRUST_TERMS = ('trusted-folders', 'folder-profiles', 'set_trusted', 'use_profile', 'save_draft', 'draft.save')
 # Pointing Codex at another home starts it without the rendered hooks.
 CODEX_HOME_ASSIGNMENT = re.compile(r'(?<![\w$])codex_home=')
+PWD_REFERENCE = re.compile(r'\$PWD(?![A-Za-z_0-9])|\$\{PWD\}')
+LEADING_PWD = re.compile(r'^(?:\$PWD(?![A-Za-z_0-9])|\$\{PWD\})(?=/|$)')
 SCANNER_TERMS = ('local/scripts/git-hooks', 'pre-push-scan')
 ORCA_CLI = {'orca', '$ORCA_CLI_COMMAND', '${ORCA_CLI_COMMAND:-orca}'}
 
@@ -1831,6 +1833,9 @@ def reason(command: str):
                           for words, context, *_ in commands
                           for word in context[:len(context) - len(words)] + (
                               words[1:] if words and words[0] in {'export', 'declare', 'typeset', 'readonly', 'local'} else []))
+    # A leading $PWD is the directory the segment runs in, so it resolves like a relative path. Only when the
+    # command never names PWD otherwise: an assignment, export, read or ${PWD:-...} leaves it unresolved.
+    pwd_resolves = command.count('PWD') == len(PWD_REFERENCE.findall(command))
     # In a 'cd DIR && ...' chain, each command runs only in DIR, as with git -C DIR.
     chained_dirs = None
     for words, context, redirect, _, and_then in commands:
@@ -1904,6 +1909,8 @@ def reason(command: str):
                         return found
         traces = trace_targets(assignments, git_words)
         for target in redirect + operands + traces:
+            if pwd_resolves:
+                target = LEADING_PWD.sub('.', target)
             expanded = re.sub(r'\$\{HOME\}|\$HOME(?![A-Za-z_0-9])', lambda _: str(Path.home()), target)
             if unknown_directory and not Path(expanded).expanduser().is_absolute():
                 return 'cannot resolve working directory for protected shell operand'
