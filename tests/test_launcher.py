@@ -2,6 +2,7 @@ import json
 import os
 import pty
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -25,7 +26,9 @@ class Launcher(unittest.TestCase):
         # These launcher fixtures exercise a single fake plugin; catalog activation is
         # covered separately by ShippedPluginProfiles.
         full = self.global_root / "profiles/full.toml"
-        full.write_text(full.read_text().replace('["spells", "dev-mods"]', '["spells"]'))
+        text, count = re.subn(r'(?m)^plugins\s*=.*$', 'plugins = ["spells"]', full.read_text())
+        self.assertEqual(count, 1, 'profiles/full.toml needs one plugins line')
+        full.write_text(text)
         for skill in ('tdd', 'grilling', 'research', 'caveman'):
             source = self.global_root / 'catalog/skills' / skill
             source.mkdir(parents=True)
