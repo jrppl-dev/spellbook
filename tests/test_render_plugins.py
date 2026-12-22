@@ -192,6 +192,89 @@ class PluginActivation(unittest.TestCase):
         self.assertEqual(len(output.getvalue().splitlines()), 1)
 
 
+def codex_marketplace(path, name='demo', plugins=('demo',)):
+    (path / '.agents/plugins').mkdir(parents=True, exist_ok=True)
+    (path / '.agents/plugins/marketplace.json').write_text(json.dumps({
+        'name': name, 'plugins': [{'name': plugin, 'source': {'source': 'local', 'path': './build/' + plugin}}
+                                  for plugin in plugins]}))
+
+
+class CodexPluginConfig(unittest.TestCase):
+    setUp = fixtures.Render.setUp
+    resolved = fixtures.Render.resolved
+
+    def descriptor(self, name, source, extra=''):
+        directory = self.root / 'catalog/plugins'
+        directory.mkdir(exist_ok=True)
+        (directory / f'{name}.toml').write_text(f'name="{name}"\nsource={source}\n{extra}')
+
+    def config(self, plugins='["demo"]'):
+        (self.root / 'catalog/hooks/guards/codex.json').write_text('{}')
+        self.recipe.write_text(f'tools=["codex"]\nplugins={plugins}')
+        runtime = render(self.resolved(), 'codex', link_skills)
+        return runtime, tomllib.loads((runtime / 'config.toml').read_text())
+
+    def test_selected_codex_plugins_are_rendered_and_claude_only_ones_left_out(self):
+        local = self.root / 'catalog/plugins/checkout'
+        codex_marketplace(local, 'spell', ('spell',))
+        self.descriptor('demo', '{path="checkout"}', 'marketplace="spell"\nplugins=["spell"]')
+        self.descriptor('panels', '{path="checkout"}', 'marketplace="spell"\nplugins=["spell-panel"]')
+        runtime, config = self.config('["demo", "panels"]')
+        self.assertEqual(config['marketplaces'], {'spell': {'source_type': 'local', 'source': str(local)}})
+        self.assertEqual(config['plugins'], {'spell@spell': {'enabled': True}})
+        before = (runtime / 'config.toml').stat().st_mtime_ns
+        self.config('["demo", "panels"]')
+        self.assertEqual(before, (runtime / 'config.toml').stat().st_mtime_ns)
+        _, config = self.config('["panels"]')
+        self.assertNotIn('marketplaces', config)
+        self.assertNotIn('plugins', config)
+
+    def test_rerender_restores_tables_codex_removed(self):
+        codex_marketplace(self.root / 'catalog/plugins/checkout')
+        self.descriptor('demo', '{path="checkout"}')
+        runtime, rendered = self.config()
+        config = runtime / 'config.toml'
+        config.write_text(config.read_text().split('\n["marketplaces"]')[0])
+        self.assertNotIn('marketplaces', tomllib.loads(config.read_text()))
+        _, config_after = self.config()
+        self.assertEqual(config_after['marketplaces'], rendered['marketplaces'])
+        self.assertEqual(config_after['plugins'], {'demo@demo': {'enabled': True}})
+
+    def test_git_source_and_missing_codex_manifest_render_nothing(self):
+        marketplace(self.root / 'catalog/plugins/checkout')
+        for source in ('{git="https://example.test/repo"}', '{path="checkout"}'):
+            self.descriptor('demo', source)
+            _, config = self.config()
+            self.assertNotIn('marketplaces', config)
+            self.assertNotIn('plugins', config)
+
+    def test_project_plugins_are_not_loaded_into_codex(self):
+        from spellbook_lib.render import _plugins
+        from spellbook_lib.render_plugins import codex_plugin_config
+        resolved = fixtures.Render.resolve_project_plugin(self, {'path': '../../../sibling-plugin'})
+        codex_marketplace(resolved.active.root.parent / 'sibling-plugin')
+        self.assertEqual(codex_plugin_config(resolved, _plugins(resolved)), {})
+
+    def test_invalid_codex_manifests_are_rejected_before_write(self):
+        local = self.root / 'catalog/plugins/checkout'
+        self.descriptor('demo', '{path="checkout"}')
+        for manifest in (json.dumps({'name': 'other', 'plugins': [{'name': 'demo'}]}),
+                         json.dumps({'name': 'demo', 'plugins': 'demo'}), '{not json'):
+            (local / '.agents/plugins').mkdir(parents=True, exist_ok=True)
+            (local / '.agents/plugins/marketplace.json').write_text(manifest)
+            with self.assertRaisesRegex(RenderError, 'demo.toml.*Codex plugin marketplace'):
+                self.config()
+            self.assertFalse((self.root / 'runtime').exists())
+
+    def test_one_marketplace_with_two_roots_is_rejected(self):
+        for checkout in ('one', 'two'):
+            codex_marketplace(self.root / 'catalog/plugins' / checkout)
+        self.descriptor('demo', '{path="one"}')
+        self.descriptor('other', '{path="two"}', 'marketplace="demo"\nplugins=["demo"]')
+        with self.assertRaisesRegex(RenderError, 'conflicting sources for marketplace demo'):
+            self.config('["demo", "other"]')
+
+
 
 class PluginPrepare(unittest.TestCase):
     setUp = fixtures.Render.setUp

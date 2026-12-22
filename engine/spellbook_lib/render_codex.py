@@ -15,6 +15,7 @@ from .folder_trust import launch_folders as _allowed_projects, permitted_folders
 from .profile import NAME
 from .render import (MANIFEST, RenderError, _env_links, _fingerprint, _hooks, _json, _merge,
                      _partition_hooks, _plugins, _runtime_paths, _settings, _write)
+from .render_plugins import codex_plugin_config
 
 
 def _text(path: Path, text: str) -> None:
@@ -51,6 +52,23 @@ def _paths(runtime: Path, root: Path) -> None:
             raise RenderError(f'{runtime / name}: runtime symlink is not allowed')
 
 
+def _managed_config(settings: dict, plugin_config: dict) -> dict:
+    """The config.toml content spellbook owns, before approvals and Codex UI state are carried."""
+    config = _merge({'cli_auth_credentials_store': 'file'}, plugin_config)
+    # Claude permission expressions have no native Codex equivalent.
+    if 'model' in settings:
+        if not isinstance(settings['model'], str):
+            raise RenderError('Codex model setting must be a string')
+        config['model'] = settings['model']
+    if 'env' in settings:
+        if not isinstance(settings['env'], dict) or not all(isinstance(value, str) for value in settings['env'].values()):
+            raise RenderError('Codex env settings must be strings')
+        config['shell_environment_policy'] = {'set': settings['env']}
+    config = _merge(config, settings.get('codex', {}))
+    tomllib.loads(_toml(config))
+    return config
+
+
 def render_codex(resolved, link_skills, *, account='personal', launch_cwd: Path | None = None) -> Path:
     if 'codex' not in resolved.profile.tools:
         raise RenderError(f'{resolved.profile.name}: tool codex is not listed in tools')
@@ -61,18 +79,7 @@ def render_codex(resolved, link_skills, *, account='personal', launch_cwd: Path 
         settings = _settings(resolved, 'codex')
         plugins = _plugins(resolved)
         fingerprint = _fingerprint(resolved, 'codex')
-        config = {'cli_auth_credentials_store': 'file'}
-        # Claude permission expressions have no native Codex equivalent.
-        if 'model' in settings:
-            if not isinstance(settings['model'], str):
-                raise RenderError('Codex model setting must be a string')
-            config['model'] = settings['model']
-        if 'env' in settings:
-            if not isinstance(settings['env'], dict) or not all(isinstance(value, str) for value in settings['env'].values()):
-                raise RenderError('Codex env settings must be strings')
-            config['shell_environment_policy'] = {'set': settings['env']}
-        config = _merge(config, settings.get('codex', {}))
-        tomllib.loads(_toml(config))
+        config = _managed_config(settings, codex_plugin_config(resolved, plugins))
         prepare_account(resolved.active.root, 'codex', account, resolved.profile.name)
         # Folder trust is shared only between runtimes of the global harness.
         shared = runtime.resolve().is_relative_to((resolved.global_root / 'runtime').resolve())
