@@ -514,7 +514,7 @@ class ShippedPluginProfiles(unittest.TestCase):
                 runtime = render(resolved, 'claude', link_skills)
                 enabled = json.loads((runtime / 'settings.json').read_text()).get('enabledPlugins', {})
                 if path.stem == 'full':
-                    self.assertEqual(enabled, {'spell@spell': True, **panels})
+                    self.assertEqual(enabled, {'spell@spell': True, **panels, 'obsidian@obsidian-skills': True})
                     self.assertEqual(len(calls), 1)
                     self.assertEqual(calls[0], ([str(root / 'catalog/plugins/spells/bin/skills-sync'),
                                                 '--claude-if-stale'], root / 'catalog/plugins/spells'))

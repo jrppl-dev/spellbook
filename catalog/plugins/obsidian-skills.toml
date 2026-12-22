@@ -1,0 +1,6 @@
+# Official Obsidian agent skills (skills only: no MCP server, hooks or background processes).
+# https://github.com/obsidianmd/obsidian-skills
+name = "obsidian-skills"
+source = { git = "https://github.com/obsidianmd/obsidian-skills.git" }
+marketplace = "obsidian-skills"
+plugins = ["obsidian"]

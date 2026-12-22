@@ -3,6 +3,6 @@ tools    = ["claude", "codex"]
 rules    = ["core", "personal", "style-senior"]
 skills   = ["tdd", "grilling", "research", "caveman"]
 hooks    = ["boot", "guards", "pr-comment-guard", "self-review", "whoami"]
-plugins  = ["spells", "dev-mods"]
+plugins  = ["spells", "dev-mods", "obsidian-skills"]
 settings = ["permissions", "personal", "codex-preferences", "codex-mcp"]
 statusline = "default"
