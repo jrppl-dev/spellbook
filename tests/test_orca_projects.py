@@ -1,7 +1,9 @@
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +12,9 @@ import test_launcher
 ROOT = test_launcher.ROOT
 sys.path.insert(0, str(ROOT / 'engine'))
 from spellbook_lib.orca_projects import (  # noqa: E402
+    NotARepository,
+    ProjectMatch,
+    _git,
     list_projects,
     normalize_group_key,
     normalize_remote_url,
@@ -88,28 +93,25 @@ class OrcaProjects(unittest.TestCase):
 
         self.assertEqual(select_project_mapping(
             'https://example.com/example-group/platform/agent', mappings),
-            ('exact', 'https://example.com/example-group/platform/agent', ('personal', 'full')))
+            ProjectMatch('exact', 'https://example.com/example-group/platform/agent', 'personal', 'full'))
         self.assertEqual(select_project_mapping(
             'ssh://git@example.com:2222/example-group/platform/agent', mappings),
-            ('group', 'example.com/example-group/platform/*', ('work', 'partial')))
+            ProjectMatch('group', 'example.com/example-group/platform/*', 'work', 'partial'))
 
     def test_group_matching_uses_segment_boundaries_and_excludes_prefix_itself(self):
         mappings = {'example.com/example-group/*': ('personal', 'vanilla')}
         self.assertEqual(select_project_mapping(
             'https://example.com:443/example-group/project', mappings),
-            ('group', 'example.com/example-group/*', ('personal', 'vanilla')))
-        self.assertEqual(select_project_mapping(
-            'ssh://git@example.com:2222/example-group-evil/project', mappings),
-            (None, None, None))
-        self.assertEqual(select_project_mapping(
-            'https://example.com/example-group', mappings), (None, None, None))
+            ProjectMatch('group', 'example.com/example-group/*', 'personal', 'vanilla'))
+        self.assertIsNone(select_project_mapping(
+            'ssh://git@example.com:2222/example-group-evil/project', mappings))
+        self.assertIsNone(select_project_mapping('https://example.com/example-group', mappings))
 
     def test_path_group_matching_uses_segment_boundaries(self):
         mappings = {'path:/abs/dir/*': ('personal', 'vanilla')}
-        self.assertEqual(select_project_mapping('path:/abs/dir/repository', mappings)[0], 'group')
-        self.assertEqual(select_project_mapping('path:/abs/directory/repository', mappings),
-                         (None, None, None))
-        self.assertEqual(select_project_mapping('path:/abs/dir', mappings), (None, None, None))
+        self.assertEqual(select_project_mapping('path:/abs/dir/repository', mappings).kind, 'group')
+        self.assertIsNone(select_project_mapping('path:/abs/directory/repository', mappings))
+        self.assertIsNone(select_project_mapping('path:/abs/dir', mappings))
 
     def test_group_prefix_normalization_rejects_broad_or_malformed_prefixes(self):
         self.assertEqual(normalize_group_key('https://user@example.com:2222/team'),
@@ -225,6 +227,32 @@ class OrcaProjects(unittest.TestCase):
             'matched_key': None,
             'env': {},
         })
+
+    def folder_outside_git(self):
+        # self.home sits inside this checkout, so a folder outside every repository must live elsewhere.
+        directory = tempfile.TemporaryDirectory(prefix='spellbook-no-git-')
+        self.addCleanup(directory.cleanup)
+        return Path(directory.name).resolve()
+
+    def test_only_a_missing_repository_is_not_a_repository(self):
+        outside = self.folder_outside_git()
+        with self.assertRaises(NotARepository):
+            project_key(outside)
+        for stderr in ('fatal: detected dubious ownership in repository at /x\n',
+                       'fatal: kein Git-Repository (oder irgendeines der Elternverzeichnisse): .git\n'):
+            failure = subprocess.CompletedProcess([], 128, '', stderr)
+            with self.subTest(stderr=stderr), patch('spellbook_lib.orca_projects._git', return_value=failure):
+                with self.assertRaises(ValueError) as raised:
+                    project_key(outside)
+                self.assertNotIsInstance(raised.exception, NotARepository)
+
+    def test_git_runs_untranslated(self):
+        with patch.dict(os.environ, {'LANGUAGE': 'de', 'LC_ALL': 'de_DE.UTF-8'}), \
+                patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run:
+            _git(self.home, 'status')
+        environment = run.call_args.kwargs['env']
+        self.assertEqual(environment['LC_ALL'], 'C')
+        self.assertNotIn('LANGUAGE', environment)
 
     def ok(self, result):
         self.assertEqual(result.returncode, 0, result.stderr)

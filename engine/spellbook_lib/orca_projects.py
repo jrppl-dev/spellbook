@@ -1,6 +1,7 @@
 """Per-repository Spellbook profile selections for Orca agent launches."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
@@ -15,6 +16,24 @@ from .storage import write_text
 STORE = Path('local/orca-projects')
 _SCP_REMOTE = re.compile(r'^(?:[^/@:]+@)?(?P<host>\[[^]]+\]|[^/:]+):(?P<path>.+)$')
 _WINDOWS_PATH = re.compile(r'^[a-zA-Z]:[\\/]')
+
+
+class NotARepository(ValueError):
+    """The path is outside every Git repository, as opposed to Git failing to answer."""
+
+
+@dataclass(frozen=True)
+class ProjectMatch:
+    kind: str
+    key: str
+    account: str
+    harness: str
+
+
+@dataclass(frozen=True)
+class RepositoryMapping:
+    key: str
+    match: ProjectMatch | None
 
 
 def _directory(path: Path) -> Path:
@@ -78,6 +97,9 @@ def _git(directory: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
         if key in os.environ:
             environment[key] = os.environ[key]
     environment['GIT_TERMINAL_PROMPT'] = '0'
+    # project_key tells "not a git repository" apart by message text, so it must stay untranslated.
+    environment['LC_ALL'] = 'C'
+    environment.pop('LANGUAGE', None)
     try:
         return subprocess.run(['git', '-C', str(directory), *arguments], env=environment,
                               capture_output=True, text=True, timeout=5)
@@ -90,7 +112,8 @@ def project_key(path: Path | str) -> str:
     directory = _directory(Path(path))
     common = _git(directory, 'rev-parse', '--path-format=absolute', '--git-common-dir')
     if common.returncode:
-        raise ValueError(f'{directory}: not inside a Git repository')
+        error = NotARepository if 'not a git repository' in common.stderr.lower() else ValueError
+        raise error(f'{directory}: not inside a Git repository')
     common_dir = Path(common.stdout.strip()).resolve()
 
     # The first listed worktree is the main checkout, including for a linked worktree.
@@ -178,15 +201,16 @@ def _group_matches(group_key: str, project_key: str) -> bool:
             candidate.startswith(prefix_path) and candidate[len(prefix_path)] == '/')
 
 
-def select_project_mapping(project_key_value: str, projects: dict[str, tuple[str, str]]):
+def select_project_mapping(project_key_value: str,
+                           projects: dict[str, tuple[str, str]]) -> ProjectMatch | None:
     """Select an exact override before the most specific matching group."""
     if project_key_value in projects:
-        return 'exact', project_key_value, projects[project_key_value]
+        return ProjectMatch('exact', project_key_value, *projects[project_key_value])
     matches = [key for key in projects if key.endswith('/*') and _group_matches(key, project_key_value)]
     if not matches:
-        return None, None, None
+        return None
     key = max(matches, key=lambda value: len(value[:-2]))
-    return 'group', key, projects[key]
+    return ProjectMatch('group', key, *projects[key])
 
 
 def read_projects(root: Path) -> dict[str, tuple[str, str]]:
@@ -294,6 +318,11 @@ def _write_projects(root: Path, projects: dict[str, tuple[str, str]]) -> None:
     write_text(root / STORE, ''.join(lines))
 
 
+def repository_mapping(root: Path, path: Path | str) -> RepositoryMapping:
+    key = project_key(_directory(Path(path)))
+    return RepositoryMapping(key, select_project_mapping(key, read_projects(root)))
+
+
 def resolve_project(root: Path, path: Path | str) -> dict:
     """Resolve a mapping to rendered runtimes; an unmapped repository has no override."""
     from .folder_trust import prepare as share_folder_trust
@@ -304,21 +333,20 @@ def resolve_project(root: Path, path: Path | str) -> dict:
 
     root = root.resolve()
     directory = _directory(Path(path))
-    key = project_key(directory)
-    matched, matched_key, selected = select_project_mapping(key, read_projects(root))
-    if selected is None:
-        return {'key': key, 'mapped': False, 'account': None, 'harness': None,
+    mapping = repository_mapping(root, directory)
+    match = mapping.match
+    if match is None:
+        return {'key': mapping.key, 'mapped': False, 'account': None, 'harness': None,
                 'matched': None, 'matched_key': None, 'env': {}}
 
-    account_name, harness = selected
     active = resolve(directory, root, Path.home())
-    validate_selection(active.root, root, account_name, harness)
-    resolved = resolve_profile(active, harness, root)
+    validate_selection(active.root, root, match.account, match.harness)
+    resolved = resolve_profile(active, match.harness, root)
     environment = {}
     for tool in resolved.profile.tools:
-        runtime = render(resolved, tool, link_skills, account=account_name)
+        runtime = render(resolved, tool, link_skills, account=match.account)
         share_folder_trust(root, tool, runtime)
         variable = 'CLAUDE_CONFIG_DIR' if tool == 'claude' else 'CODEX_HOME'
         environment[variable] = str(runtime)
-    return {'key': key, 'mapped': True, 'account': account_name, 'harness': harness,
-            'matched': matched, 'matched_key': matched_key, 'env': environment}
+    return {'key': mapping.key, 'mapped': True, 'account': match.account, 'harness': match.harness,
+            'matched': match.kind, 'matched_key': match.key, 'env': environment}
