@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from spellbook_lib.orca_projects import (  # noqa: E402
     normalize_remote_url,
     project_key,
     read_projects,
+    repository_selection,
     resolve_project,
     select_project_mapping,
     set_group,
@@ -228,11 +230,68 @@ class OrcaProjects(unittest.TestCase):
             'env': {},
         })
 
+    def group_mapped_repository(self, account='work', harness='vanilla'):
+        repository = self.repository('group project', 'https://example.com/example-group/project.git')
+        nested = repository / 'src'
+        nested.mkdir()
+        with patch('spellbook_lib.owner.confirm_owner_change'):
+            set_group(self.global_root, 'example.com/example-group', harness, account)
+        return repository, nested
+
+    def runtime_dir(self, *flags):
+        result = self.ok(test_launcher.Launcher.cli(self, 'runtime-dir', 'claude', *flags))
+        return result.stdout.strip()
+
+    def runtime(self, account, harness, root=None):
+        return str((root or self.global_root) / 'runtime/claude' / account / harness)
+
     def folder_outside_git(self):
         # self.home sits inside this checkout, so a folder outside every repository must live elsewhere.
         directory = tempfile.TemporaryDirectory(prefix='spellbook-no-git-')
         self.addCleanup(directory.cleanup)
         return Path(directory.name).resolve()
+
+    def test_launch_without_folder_mapping_uses_repository_group_mapping(self):
+        _, self.cwd = self.group_mapped_repository()
+        result = self.ok(test_launcher.Launcher.cli(self, 'claude'))
+        self.assertEqual(json.loads(result.stdout)['claude'], self.runtime('work', 'vanilla'))
+        self.assertIn('account=work (orca mapping); harness=vanilla (orca mapping)', result.stderr)
+
+    def test_folder_mapping_precedes_repository_mapping(self):
+        repository, self.cwd = self.group_mapped_repository()
+        (self.global_root / 'local/folder-profiles').write_text(f'{shlex.quote(str(repository))} personal vanilla\n')
+        self.assertEqual(self.runtime_dir(), self.runtime('personal', 'vanilla'))
+
+    def test_one_flag_takes_the_other_field_from_repository_mapping(self):
+        _, self.cwd = self.group_mapped_repository()
+        self.assertEqual(self.runtime_dir('--account', 'personal'), self.runtime('personal', 'vanilla'))
+        self.assertEqual(self.runtime_dir('--harness', 'partial'), self.runtime('work', 'partial'))
+
+    def test_both_flags_skip_repository_lookup_even_with_malformed_store(self):
+        _, self.cwd = self.group_mapped_repository()
+        (self.global_root / 'local/orca-projects').write_text('malformed\n')
+        self.assertEqual(self.runtime_dir('--account', 'personal', '--harness', 'vanilla'),
+                         self.runtime('personal', 'vanilla'))
+        failed = test_launcher.Launcher.cli(self, 'runtime-dir', 'claude')
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('local/orca-projects:1:', failed.stderr)
+
+    def test_folder_outside_git_uses_default_selection(self):
+        self.group_mapped_repository()
+        self.cwd = self.folder_outside_git()
+        self.assertEqual(self.runtime_dir(), self.runtime('personal', 'full'))
+
+    def test_empty_store_skips_git(self):
+        self.cwd = self.repository('unmapped repo', 'https://example.com/example-group/project.git')
+        with patch('spellbook_lib.orca_projects.project_key') as key:
+            self.assertIsNone(repository_selection(self.global_root, self.cwd))
+        key.assert_not_called()
+
+    def test_trusted_project_harness_without_folder_mapping_uses_repository_mapping(self):
+        repository, self.cwd = self.group_mapped_repository()
+        self.ok(test_launcher.Launcher.cli(self, 'init', str(repository)))
+        self.ok(test_launcher.Launcher.cli(self, 'trust', str(repository)))
+        self.assertEqual(self.runtime_dir(), self.runtime('work', 'vanilla', repository / '.spellbook'))
 
     def test_only_a_missing_repository_is_not_a_repository(self):
         outside = self.folder_outside_git()
@@ -245,6 +304,13 @@ class OrcaProjects(unittest.TestCase):
                 with self.assertRaises(ValueError) as raised:
                     project_key(outside)
                 self.assertNotIsInstance(raised.exception, NotARepository)
+
+    def test_repository_selection_fails_closed_when_git_cannot_answer(self):
+        repository, nested = self.group_mapped_repository()
+        failure = subprocess.CompletedProcess([], 128, '', 'fatal: detected dubious ownership in repository\n')
+        with patch('spellbook_lib.orca_projects._git', return_value=failure):
+            with self.assertRaisesRegex(ValueError, 'not inside a Git repository'):
+                repository_selection(self.global_root, nested)
 
     def test_git_runs_untranslated(self):
         with patch.dict(os.environ, {'LANGUAGE': 'de', 'LC_ALL': 'de_DE.UTF-8'}), \

@@ -96,8 +96,13 @@ def selection_details(active, cwd: Path, account=None, harness=None, *, global_r
     if account is None and primary and inherited and primary[0] != inherited[0]:
         raise ValueError(f'account selection differs: project maps to {primary[0]!r}, '
                          f'global maps to {inherited[0]!r}; pass --account explicitly')
+    repository = None
+    if not (primary or inherited) and (account is None or harness is None):
+        from .orca_projects import repository_selection
+        match = repository_selection(root, cwd)
+        repository = (match.account, match.harness) if match else None
     sources = ((f'{active.scope} mapping', primary), ('global mapping', inherited),
-               ('default', ('personal', 'full')))
+               ('orca mapping', repository), ('default', ('personal', 'full')))
     source, (mapped_account, mapped_harness) = next(
         (label, selection) for label, selection in sources if selection)
     result = Selection(mapped_account if account is None else account,

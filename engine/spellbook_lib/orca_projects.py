@@ -323,6 +323,16 @@ def repository_mapping(root: Path, path: Path | str) -> RepositoryMapping:
     return RepositoryMapping(key, select_project_mapping(key, read_projects(root)))
 
 
+def repository_selection(root: Path, path: Path | str) -> ProjectMatch | None:
+    """Return the repository mapping for a launch folder, skipping Git when nothing is mapped."""
+    if not read_projects(root):
+        return None
+    try:
+        return repository_mapping(root, path).match
+    except NotARepository:
+        return None
+
+
 def resolve_project(root: Path, path: Path | str) -> dict:
     """Resolve a mapping to rendered runtimes; an unmapped repository has no override."""
     from .folder_trust import prepare as share_folder_trust
