@@ -27,6 +27,15 @@ See [accounts](accounts.md) for the full rules.
 - Claude shims link missing project transcript folders into `~/.claude/projects` for PhpStorm. Existing entries stay: the first account to launch in a folder owns its link. Interactive shell launches do not create these links.
 - Codex shims use `exec`, so they cannot record hook approvals after the tool exits. Use `spellbook codex` or the shell function when you need that.
 
+## Updates
+
+- Only an install that is a Git clone on branch `main` is checked. Other branches and detached checkouts are left alone.
+- The launch prompt needs your own terminal with input and output attached. Piped, scripted and agent launches are never asked.
+- An update fast-forwards to the exact commit you were shown, then moves the spells submodule to its pin. The launch then restarts itself on the new engine.
+- Local edits are never overwritten. If an update touches a file you changed, `main` has commits of your own, or the spells folder has local work, the update stops and the launch continues on the current version.
+- A failed check never stops a launch, and each download gives up after 10 seconds. New spells are downloaded before the question. The next automatic check is an hour later; `spellbook update` checks at once.
+- An update can change guards and hooks, which run on your machine. Use the printed `git diff` command to review it before answering `y`.
+
 ## Status lines
 
 **Claude Code** (`catalog/statusline/default/`)
