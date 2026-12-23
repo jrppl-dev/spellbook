@@ -70,12 +70,13 @@ class Launcher(unittest.TestCase):
         interactive_default = args[0] in ('init', 'trust', 'untrust', 'use', 'save', 'add-tool')
         if kwargs.get('interactive', interactive_default):
             directory = ((self.cwd / args[1]).resolve() if len(args) > 1 else self.cwd) if args[0] in ('init', 'trust', 'untrust') else self.cwd
+            default_confirmation = 'y' if args[0] == 'save' else directory.name
             master, slave = pty.openpty()
             try:
                 process = subprocess.Popen(command, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                            cwd=self.cwd, env=env, text=True)
                 try:
-                    os.write(master, (kwargs.get('confirmation', directory.name) + '\n').encode())
+                    os.write(master, (kwargs.get('confirmation', default_confirmation) + '\n').encode())
                     stdout, stderr = process.communicate(timeout=10)
                 finally:
                     if process.poll() is None:

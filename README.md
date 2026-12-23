@@ -95,6 +95,12 @@ spellbook sync                            # rebuild runtimes after you change pi
 - `engine/bin/claude` and `engine/bin/codex` are shims: editors such as PhpStorm can call them directly and still get the right setup. Details in [launching](docs/launching.md).
 - Codex may skip hooks you have not reviewed. If the launcher says "no local Codex hook reviews", open `/hooks` in Codex before relying on boot or guards.
 
+### Staying up to date
+
+- `spellbook claude` and `spellbook codex` check GitHub at most once an hour. When `main` has something new, they list the commits and ask `y/N` before installing.
+- Sessions that cannot ask, such as Orca chats, get a one-line notice instead when their profile has the `boot` hook. Then run `spellbook update` in your own terminal.
+- Nothing installs without your `y`. After a no, launches ask again only when there is something newer. See [updates](docs/launching.md#updates).
+
 ## ⌨️ Commands
 
 | Command | What it does | Who |
@@ -113,9 +119,10 @@ spellbook sync                            # rebuild runtimes after you change pi
 | `spellbook vendor install` | Download the pinned third-party skills, check each one against its reviewed fingerprint, and install the ones that match. | owner |
 | `spellbook vendor seed --from <folder>` | Install third-party skills **without downloading**, by copying them from a folder where they are already installed (for example, an older setup). Each copy is checked against the same reviewed fingerprints; anything that does not match is skipped and reported. | owner |
 | `spellbook orca` | Start the Orca app with a global profile. Quit Orca first. | owner |
+| `spellbook update` | Check GitHub now, list what changed, and install it after you answer `y`. | owner |
 | `spellbook theme [name]` | Without a name, list the Claude status line themes (`*` marks the active one). With a name, switch to that theme. | anyone |
 
-**Owner operations** ask you to type the install folder's name to confirm, and refuse to run inside agent sessions. Agents can still use `add`, `list`, `show`, `sync` and launches.
+**Owner operations** ask you to type a folder's name to confirm (`save` and `update` show what will change and ask `y/N` instead), and refuse to run inside agent sessions. Agents can still use `add`, `list`, `show`, `sync` and launches.
 
 Both `vendor` commands print `installed N, unchanged M, skipped K` and keep any working install when something fails. See [vendor installation](docs/vendor-install.md).
 

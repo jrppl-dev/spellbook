@@ -28,9 +28,28 @@ def owner_terminal() -> bool:
     return 'SPELLBOOK_SESSION' not in os.environ and sys.stdin.isatty() and not agent_ancestor()
 
 
-def confirm_owner_change(folder: Path, *, question: str | None = None) -> None:
+def require_owner_terminal() -> None:
     if not owner_terminal():
         raise ValueError('trust changes are owner-only: run this in your own terminal')
+
+
+class Declined(ValueError):
+    """The owner was asked and did not answer yes."""
+
+
+def confirm_owner_yes(question: str) -> None:
+    require_owner_terminal()
+    print(f'{question} [y/N]', file=sys.stderr, flush=True)
+    try:
+        answer = input()
+    except EOFError:
+        answer = ''
+    if answer.strip().casefold() not in ('y', 'yes'):
+        raise Declined('not confirmed; no changes made')
+
+
+def confirm_owner_change(folder: Path, *, question: str | None = None) -> None:
+    require_owner_terminal()
     folder = folder.resolve()
     if question is not None:
         print(question, file=sys.stderr, flush=True)

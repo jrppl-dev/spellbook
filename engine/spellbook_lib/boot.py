@@ -86,7 +86,7 @@ def merge_project_rules(profile_rules: Mapping[str, Path], project_rules: Mappin
     return {**profile_rules, **{name: path for name, path in project_rules.items() if name != 'core'}}
 
 
-def main(argv, stdin, stdout, resolver) -> int:
+def main(argv, stdin, stdout, resolver, update_notice=lambda root: None) -> int:
     parser = argparse.ArgumentParser(prog='boot-hook')
     parser.add_argument('--harness', required=True, type=Path)
     parser.add_argument('--profile', required=True)
@@ -113,7 +113,10 @@ def main(argv, stdin, stdout, resolver) -> int:
             rule_sets = merge_project_rules(rule_sets, project.pieces['rules'])
     notices = [untrusted_notice(path) for path in active.ignored]
     context = build_context(collect_rules(rule_sets, notices), notices)
-    json.dump({'hookSpecificOutput': {'hookEventName': 'SessionStart',
-                                     'additionalContext': context}}, stdout)
+    output = {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': context}}
+    message = update_notice(global_root)
+    if message:
+        output['systemMessage'] = message
+    json.dump(output, stdout)
     stdout.write('\n')
     return 0

@@ -6,11 +6,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from spellbook_lib.boot import main
 from spellbook_lib import resolver_adapter
+from spellbook_lib.update import session_notice
 
 
 def run(resolver):
     try:
-        return main(sys.argv[1:], sys.stdin, sys.stdout, resolver)
+        return main(sys.argv[1:], sys.stdin, sys.stdout, resolver, session_notice)
     except (ValueError, OSError, RuntimeError) as error:
         print(f'spellbook: {error}', file=sys.stderr)
         return 1

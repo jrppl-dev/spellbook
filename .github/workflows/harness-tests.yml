@@ -19,4 +19,4 @@ jobs:
         working-directory: tests
         run: |
           python3 -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
-          python3 -I -m unittest discover -s . -v -k test_profile -k test_accounts -k test_boot -k test_render_codex -k test_codex_guards -k test_launcher
+          python3 -I -m unittest discover -s . -v -k test_profile -k test_accounts -k test_boot -k test_render_codex -k test_codex_guards -k test_launcher -k test_owner -k test_update

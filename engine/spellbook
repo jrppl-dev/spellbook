@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -21,6 +22,7 @@ from spellbook_lib.boot import BOOT_BUDGET_CHARS, collect_rules, rule_section, v
 from spellbook_lib.resolve import resolve, resolve_profile, profile_path
 from spellbook_lib.profile import KINDS, NAME, TOOLS, ProfileError, load_profile  # noqa: E402
 from spellbook_lib.tool_enable import add_tool
+from spellbook_lib.update import offer_update, update_now
 
 ROOT = Path(__file__).resolve().parent.parent  # the global install: engine/ lives only there
 
@@ -161,6 +163,8 @@ def parser() -> argparse.ArgumentParser:
     save = sub.add_parser('save', help='save the draft as a profile')
     save.add_argument('name')
     save.set_defaults(run=lambda args: draft.save(resolve(Path.cwd(), ROOT, Path.home()), args.name) or 0)
+    update = sub.add_parser('update', help='install the latest spellbook (owner only)')
+    update.set_defaults(run=lambda args: update_now(ROOT) or 0)
     theme = sub.add_parser('theme', help='list status line themes, or switch to one')
     theme.add_argument('name', nargs='?')
     theme.set_defaults(run=cmd_theme)
@@ -199,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
         if argv and argv[0] in ('claude', 'codex'):
+            if offer_update(ROOT):
+                os.execv(sys.executable, sys.orig_argv)  # This process still holds the old engine.
             return launch(ROOT, argv[0], argv[1:])
         args = parser().parse_args(argv)
         return args.run(args)
