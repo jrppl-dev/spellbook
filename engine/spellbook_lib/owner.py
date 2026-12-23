@@ -33,6 +33,10 @@ def require_owner_terminal() -> None:
         raise ValueError('trust changes are owner-only: run this in your own terminal')
 
 
+class Declined(ValueError):
+    """The owner was asked and did not answer yes."""
+
+
 def confirm_owner_yes(question: str) -> None:
     require_owner_terminal()
     print(f'{question} [y/N]', file=sys.stderr, flush=True)
@@ -41,7 +45,7 @@ def confirm_owner_yes(question: str) -> None:
     except EOFError:
         answer = ''
     if answer.strip().casefold() not in ('y', 'yes'):
-        raise ValueError('not confirmed; no changes made')
+        raise Declined('not confirmed; no changes made')
 
 
 def confirm_owner_change(folder: Path, *, question: str | None = None) -> None:

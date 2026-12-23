@@ -76,6 +76,16 @@ class Updates(unittest.TestCase):
                 shown.write(str(error))
         return shown.getvalue()
 
+    def launch_answering(self, answer):
+        shown = []
+        terminal = SimpleNamespace(isatty=lambda: True, write=shown.append, flush=lambda: None)
+        with patch('spellbook_lib.owner.owner_terminal', return_value=True), \
+             patch.object(update, 'owner_terminal', return_value=True), \
+             patch('builtins.input', side_effect=answer), \
+             contextlib.redirect_stdout(terminal), contextlib.redirect_stderr(terminal):
+            changed = update.offer_update(self.install)
+        return changed, ''.join(shown)
+
     def test_current_install_has_no_update(self):
         self.assertIsNone(update.find_update(self.install))
         self.assertIn('already up to date', self.update_answering('y'))
@@ -199,12 +209,64 @@ class Updates(unittest.TestCase):
         def other_launch_installs():
             git(self.install, 'merge', '-q', '--ff-only', released)
             return 'n'
-        terminal = SimpleNamespace(isatty=lambda: True, write=lambda text: None, flush=lambda: None)
-        with patch('spellbook_lib.owner.owner_terminal', return_value=True), \
-             patch.object(update, 'owner_terminal', return_value=True), \
-             patch('builtins.input', side_effect=other_launch_installs), \
-             contextlib.redirect_stdout(terminal), contextlib.redirect_stderr(terminal):
-            self.assertTrue(update.offer_update(self.install))
+        changed, _ = self.launch_answering(other_launch_installs)
+        self.assertTrue(changed)
+
+    def test_declined_release_is_not_offered_again_at_launch(self):
+        before = self.head()
+        self.release()
+        self.assertIn('Install it now?', self.launch_answering(lambda: 'n')[1])
+        self.assertEqual(self.launch_answering(lambda: 'y'), (False, ''))
+        self.assertEqual(self.head(), before)
+
+    def test_newer_release_is_offered_after_a_declined_one(self):
+        self.release()
+        self.launch_answering(lambda: 'n')
+        newer = self.release('third')
+        update.find_update(self.install, fetch_now=True)
+        changed, shown = self.launch_answering(lambda: 'y')
+        self.assertTrue(changed)
+        self.assertIn('Install it now?', shown)
+        self.assertEqual(self.head(), newer)
+
+    def test_update_command_offers_a_declined_release(self):
+        released = self.release()
+        self.launch_answering(lambda: 'n')
+        self.update_answering('y')
+        self.assertEqual(self.head(), released)
+
+    def test_blocked_update_is_not_remembered_as_declined(self):
+        self.release_spells()
+        edited = self.install / SPELLS / 'skill.md'
+        edited.write_text('mine')
+        self.assertIn('has local work', self.launch_answering(lambda: 'y')[1])
+        edited.write_text('one')
+        self.assertTrue(self.launch_answering(lambda: 'y')[0])
+
+    def leave_spells_behind(self):
+        pin = self.release_spells()
+        git(self.install, 'pull', '-q', '--ff-only', '--no-recurse-submodules')
+        return pin
+
+    def test_update_command_finishes_spells_left_behind(self):
+        pin = self.leave_spells_behind()
+        released = self.head()
+        self.assertNotIn('already up to date', self.update_answering('y'))
+        self.assertEqual(self.head(self.install / SPELLS), pin)
+        self.assertEqual(self.head(), released)
+        self.assertIn('already up to date', self.update_answering('y'))
+
+    def test_spells_left_behind_stay_without_a_yes(self):
+        self.leave_spells_behind()
+        before = self.head(self.install / SPELLS)
+        self.assertIn('not confirmed', self.update_answering('n'))
+        self.assertEqual(self.head(self.install / SPELLS), before)
+
+    def test_local_work_in_spells_left_behind_is_kept(self):
+        self.leave_spells_behind()
+        (self.install / SPELLS / 'skill.md').write_text('mine')
+        self.assertIn('has local work', self.update_answering('y'))
+        self.assertEqual((self.install / SPELLS / 'skill.md').read_text(), 'mine')
 
     def test_local_spells_work_blocks_the_update(self):
         before = self.head()

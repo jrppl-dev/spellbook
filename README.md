@@ -99,7 +99,7 @@ spellbook sync                            # rebuild runtimes after you change pi
 
 - `spellbook claude` and `spellbook codex` check GitHub at most once an hour. When `main` has something new, they list the commits and ask `y/N` before installing.
 - Sessions that cannot ask, such as Orca chats, get a one-line notice instead when their profile has the `boot` hook. Then run `spellbook update` in your own terminal.
-- Nothing installs without your `y`. See [updates](docs/launching.md#updates).
+- Nothing installs without your `y`. After a no, launches ask again only when there is something newer. See [updates](docs/launching.md#updates).
 
 ## ⌨️ Commands
 

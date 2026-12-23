@@ -33,6 +33,8 @@ See [accounts](accounts.md) for the full rules.
 - The launch prompt needs your own terminal with input and output attached. Piped, scripted and agent launches are never asked.
 - An update fast-forwards to the exact commit you were shown, then moves the spells submodule to its pin. The launch then restarts itself on the new engine.
 - Local edits are never overwritten. If an update touches a file you changed, `main` has commits of your own, or the spells folder has local work, the update stops and the launch continues on the current version.
+- If you decline, launches do not ask about that version again; they ask when a newer one appears. `spellbook update` always asks, and chat sessions keep showing the notice.
+- If the spells folder is left behind its pin, for example after an interrupted update, `spellbook update` offers to finish it.
 - A failed check never stops a launch, and each download gives up after 10 seconds. New spells are downloaded before the question. The next automatic check is an hour later; `spellbook update` checks at once.
 - An update can change guards and hooks, which run on your machine. Use the printed `git diff` command to review it before answering `y`.
 
