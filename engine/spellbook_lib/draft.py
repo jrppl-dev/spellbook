@@ -3,7 +3,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 
-from .owner import confirm_owner_change
+from .owner import confirm_owner_yes, require_owner_terminal
 
 from .folder_profiles import selected_profile
 from .profile import KINDS, NAME, load_profile
@@ -41,15 +41,22 @@ def add(active, root: Path, cwd: Path, kind: str, name: str) -> None:
     write_text(path, profile_text(profile))
 
 
+def _require_unused(target: Path) -> None:
+    if target.exists() or target.is_symlink():
+        raise ValueError(f'{target}: profile already exists')
+
+
 def save(active, name: str) -> None:
-    confirm_owner_change(Path.cwd())
+    require_owner_terminal()
 
     if not NAME.fullmatch(name):
         raise ValueError(f'invalid profile name {name!r}')
     draft = active.root / 'state/draft.toml'
     profile = load_profile(draft)
     target = active.root / 'profiles' / f'{name}.toml'
-    if target.exists() or target.is_symlink():
-        raise ValueError(f'{target}: profile already exists')
-    write_text(target, profile_text(profile))
+    _require_unused(target)
+    text = profile_text(profile)
+    confirm_owner_yes(f'{text}\nSave this draft as {target}?')
+    _require_unused(target)  # Another terminal may have created it while the question waited.
+    write_text(target, text)
     draft.unlink()
