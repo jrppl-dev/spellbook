@@ -1,5 +1,8 @@
 # 🪄📖 spellbook
 
+> [!WARNING]
+> **Spellbook is deprecated.** It is replaced by [Spells](https://github.com/jrppl-dev/spells), where development continues.
+
 <p align="center"><img src="docs/img/gandalf-shall-not-pass.jpg" alt="Gandalf raising his staff: You shall not pass!" width="480"></p>
 
 <p align="center"><em>🧙 One spellbook, many wands. Swap the wand, keep the spells.</em></p>
